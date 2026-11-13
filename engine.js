@@ -1,6 +1,6 @@
 import {backtest,trainVisual,validateCandles} from './research.mjs';
 import {emailCredentials} from './account-auth.mjs?v=2';
-const API='https://making-money-api.vercel.app',el=id=>document.getElementById(id);
+const API=window.MMBackend.base,el=id=>document.getElementById(id);
 let coverageAt=0,coverageBusy=false;
 let learningBusy=false,learningAt=0,learningAttemptAt=0,learningIdentity='',learningRetry=null;
 let config=null,auth=null,session=null,latest=null,archiveRows=[],archiveIdentity='',socket=null,retry=null,streamEpoch=0,delay=1000,running=false,streamState=null,visualIdentity='',historyBusy=false,cancelHistory=false,accountRole='member',accountProfile=null;
@@ -8,9 +8,9 @@ const status=(id,text)=>{const node=el(id);if(!node)return;node.textContent=text
 const minutes=()=>({'1 minute':1,'5 minutes':5,'15 minutes':15,'30 minutes':30,'1 hour':60}[el('tf').value]);
 const selection=()=>({symbol:el('pair').value,minutes:minutes()});
 async function call(op,body,method='POST'){
- const url=new URL('/api/platform',API);url.searchParams.set('op',op);if(method==='GET'&&body)Object.entries(body).forEach(([k,v])=>url.searchParams.set(k,v));
- const response=await fetch(url,{method,headers:{...(body&&method==='POST'?{'Content-Type':'application/json'}:{}),...(session?{Authorization:'Bearer '+session.access_token}:{})},...(body&&method==='POST'?{body:JSON.stringify(body)}:{}),signal:AbortSignal.timeout(65000)});
- const data=await response.json();if(!response.ok){const error=Error(data.error||'Service unavailable.');error.status=response.status;throw error;}return data;
+ const url=new URL(window.MMBackend.endpoint('/api/platform'));url.searchParams.set('op',op);if(method==='GET'&&body)Object.entries(body).forEach(([k,v])=>url.searchParams.set(k,v));
+ const response=await fetch(url,{method,headers:{...(body&&method==='POST'?{'Content-Type':'application/json'}:{}),...(session?{Authorization:'Bearer '+session.access_token}:{})},...(body&&method==='POST'?{body:JSON.stringify(body)}:{}),signal:AbortSignal.timeout(op==='config'?15000:65000)});
+ const raw=await response.text();let data;try{data=JSON.parse(raw);}catch{throw Error('The sign-in service is temporarily unavailable. Please retry shortly.');}if(!response.ok){const error=Error(data.error||'Service unavailable.');error.status=response.status;throw error;}return data;
 }
 window.MMAuthHeaders=()=>session?{Authorization:'Bearer '+session.access_token}:{};
 async function refreshAccount(){
@@ -191,6 +191,7 @@ async function boot(){
    if(session)await refreshAccount();
   }
   window.MMAuth.setSession(session);if(session)await refreshAccount();updateControls();startStream();
- }catch(e){status('servicesStatus','Server feature status unavailable: '+e.message);updateControls();startStream();}
+ }catch(e){const message='Secure sign-in could not connect: '+e.message;window.MMAuth.setUnavailable(message);status('servicesStatus',message);updateControls();startStream();}
 }
 boot();
+

@@ -1,5 +1,5 @@
 // Copiar a la raíz de GitHub Pages. Solo valores públicos.
-const MAKING_MONEY_API = 'https://making-money-api.vercel.app';
+const MAKING_MONEY_API = window.MMBackend.base;
 const HCAPTCHA_SITE_KEY = '6126b578-0202-436e-9f30-d0c25c7209d8';
 
 (() => {
@@ -44,7 +44,7 @@ const HCAPTCHA_SITE_KEY = '6126b578-0202-436e-9f30-d0c25c7209d8';
       const imageDataUrl = canvas.toDataURL('image/jpeg', 0.85);
       const context = panel.querySelector('#aiContext').value.trim();
       const prompt = `Activo: ${document.getElementById('asset').value || document.getElementById('pair').value}. Temporalidad: ${document.getElementById('tf').value}. ${context || 'Describe la estructura visible y escenarios condicionados.'}`;
-      const response = await fetch(new URL('/api/analyze', MAKING_MONEY_API), {
+      const response = await fetch(new URL(window.MMBackend.endpoint('/api/analyze')), {
         method: 'POST', headers: { 'Content-Type': 'application/json', ...window.MMAuthHeaders?.() },
         body: JSON.stringify({ prompt, imageDataUrl, captchaToken: token })
       });
@@ -56,4 +56,5 @@ const HCAPTCHA_SITE_KEY = '6126b578-0202-436e-9f30-d0c25c7209d8';
     finally { token = ''; window.hcaptcha.reset(widget); }
   };
 })();
+
 
