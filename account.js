@@ -70,7 +70,6 @@ async function boot(){
  bind();
  try{
   config=await call('config',null,'GET');
-  if(config.public?.supabaseUrl&&config.public?.supabaseKey){window.MMSupabase=Object.freeze({url:config.public.supabaseUrl.replace(/\/$/,''),key:config.public.supabaseKey});window.dispatchEvent(new Event('mmserver'));}
   status('billingAvailability',config.billing?'Sign in to access secure subscription checkout.':'Subscription checkout is awaiting payment-service setup. No payment can be taken yet.');
   status('accountStatus',config.auth?'Sign in to use the signal desk.':'Accounts are awaiting service setup.');
   if(config.auth){

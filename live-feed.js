@@ -1,36 +1,26 @@
 /* Making Money · live market feed
  * Crypto: Kraken public REST history + WebSocket candles (tick by tick, no key).
- * Gold, forex, indices, stocks, oil…: your own broker's prices from MT5, sent by
- * the MakingMoneyBridge Expert Advisor to your Supabase database (free) and
- * read here every second with a private bridge key stored in this browser.
+ * Metals, forex, stocks, ETFs, oil: Twelve Data history + live price stream,
+ * using the user's own API key stored only in this browser. If the key's plan
+ * has no streaming access, live prices are polled every few seconds instead.
  */
 (() => {
- const C=(id,name,ws,rest)=>({id,name,group:'Crypto · Kraken',source:'kraken',ws,rest});
- const CRYPTO=[C('BTCUSD','Bitcoin · BTC/USD','BTC/USD','XBTUSD'),C('ETHUSD','Ethereum · ETH/USD','ETH/USD','ETHUSD'),C('SOLUSD','Solana · SOL/USD','SOL/USD','SOLUSD'),C('XRPUSD','XRP · XRP/USD','XRP/USD','XRPUSD'),C('DOGEUSD','Dogecoin · DOGE/USD','DOGE/USD','XDGUSD'),C('ADAUSD','Cardano · ADA/USD','ADA/USD','ADAUSD'),C('LTCUSD','Litecoin · LTC/USD','LTC/USD','LTCUSD'),C('LINKUSD','Chainlink · LINK/USD','LINK/USD','LINKUSD'),C('AVAXUSD','Avalanche · AVAX/USD','AVAX/USD','AVAXUSD')];
- const MT5_GROUP='Your broker · MT5';
- const mt5Market=symbol=>({id:'MT5:'+symbol,name:symbol,group:MT5_GROUP,source:'mt5',symbol});
- let mt5Symbols=['XAUUSD'];
- const markets=()=>[...mt5Symbols.map(mt5Market),...CRYPTO];
- const byId=id=>typeof id==='string'&&id.startsWith('MT5:')&&/^[A-Za-z0-9._#&+!-]{1,32}$/.test(id.slice(4))?mt5Market(id.slice(4)):CRYPTO.find(m=>m.id===id);
- function setMt5Symbols(list){const clean=[...new Set(list.filter(s=>/^[A-Za-z0-9._#&+!-]{1,32}$/.test(s)))];if(clean.length)mt5Symbols=clean;}
+ const C=(id,name,ws,rest)=>({id,name,group:'Crypto',source:'kraken',ws,rest});
+ const T=(id,name,group,td)=>({id,name,group,source:'twelve',td});
+ const MARKETS=[
+  T('XAUUSD','Gold · XAU/USD','Metals & energy','XAU/USD'),T('XAGUSD','Silver · XAG/USD','Metals & energy','XAG/USD'),T('WTIUSD','Crude oil · WTI','Metals & energy','WTI/USD'),
+  T('EURUSD','EUR/USD','Forex','EUR/USD'),T('GBPUSD','GBP/USD','Forex','GBP/USD'),T('USDJPY','USD/JPY','Forex','USD/JPY'),T('USDCAD','USD/CAD','Forex','USD/CAD'),T('AUDUSD','AUD/USD','Forex','AUD/USD'),T('USDCHF','USD/CHF','Forex','USD/CHF'),T('NZDUSD','NZD/USD','Forex','NZD/USD'),T('EURJPY','EUR/JPY','Forex','EUR/JPY'),T('GBPJPY','GBP/JPY','Forex','GBP/JPY'),
+  T('SPY','S&P 500 · SPY','Indices (ETFs)','SPY'),T('QQQ','Nasdaq 100 · QQQ','Indices (ETFs)','QQQ'),T('DIA','Dow Jones · DIA','Indices (ETFs)','DIA'),
+  T('AAPL','Apple','Stocks','AAPL'),T('MSFT','Microsoft','Stocks','MSFT'),T('NVDA','NVIDIA','Stocks','NVDA'),T('TSLA','Tesla','Stocks','TSLA'),T('AMZN','Amazon','Stocks','AMZN'),T('META','Meta','Stocks','META'),T('GOOGL','Alphabet','Stocks','GOOGL'),
+  C('BTCUSD','Bitcoin · BTC/USD','BTC/USD','XBTUSD'),C('ETHUSD','Ethereum · ETH/USD','ETH/USD','ETHUSD'),C('SOLUSD','Solana · SOL/USD','SOL/USD','SOLUSD'),C('XRPUSD','XRP · XRP/USD','XRP/USD','XRPUSD'),C('DOGEUSD','Dogecoin · DOGE/USD','DOGE/USD','XDGUSD'),C('ADAUSD','Cardano · ADA/USD','ADA/USD','ADAUSD'),C('LTCUSD','Litecoin · LTC/USD','LTC/USD','LTCUSD'),C('LINKUSD','Chainlink · LINK/USD','LINK/USD','LINKUSD'),C('AVAXUSD','Avalanche · AVAX/USD','AVAX/USD','AVAXUSD')
+ ];
+ const byId=id=>MARKETS.find(m=>m.id===id);
+ const TD_INTERVAL={1:'1min',5:'5min',15:'15min',30:'30min',60:'1h'};
+ const KEY='mm-twelvedata-key';
+ const getKey=()=>{try{return localStorage.getItem(KEY)||'';}catch{return '';}};
+ const setKey=v=>{try{v?localStorage.setItem(KEY,v.trim()):localStorage.removeItem(KEY);}catch{}};
 
- /* Private bridge key (random, generated once per browser) + Supabase address. */
- const KEY='mm-mt5-bridge-key';
- function getKey(){try{let k=localStorage.getItem(KEY);if(!k){const b=new Uint8Array(24);crypto.getRandomValues(b);k=[...b].map(x=>x.toString(16).padStart(2,'0')).join('');localStorage.setItem(KEY,k);}return k;}catch{return '';}}
- function setKey(v){try{v?localStorage.setItem(KEY,v.trim()):localStorage.removeItem(KEY);}catch{}}
- const server=()=>window.MMSupabase||null;
- function connectionCode(){const s=server(),k=getKey();return s&&k?s.url+'|'+s.key+'|'+k:'';}
- async function rpc(fn,body){
-  const s=server();if(!s)throw Error('Server connection is still loading. Try again in a moment.');
-  const headers={'Content-Type':'application/json',apikey:s.key};if(s.key.startsWith('eyJ'))headers.Authorization='Bearer '+s.key;
-  const r=await fetch(s.url+'/rest/v1/rpc/'+fn,{method:'POST',headers,body:JSON.stringify(body),signal:AbortSignal.timeout(10000)});
-  const j=await r.json().catch(()=>null);
-  if(!r.ok){const m=j?.message||('Server answered '+r.status);throw Error(/could not find the function|does not exist/i.test(m)?'MT5 bridge is not set up on the server yet (run the setup SQL in Supabase).':m);}
-  return j;
- }
- async function listMt5(){const rows=await rpc('mm_mt5_list',{p_key:getKey()});return rows||[];}
-
-/* Merge a price tick into candles (pure, exported for tests). */
+ /* Merge a price tick into candles (pure, exported for tests). */
  function applyTick(rows,price,time,minutes){
   const ms=minutes*60000,bucket=Math.floor(time/ms)*ms,last=rows.at(-1);
   if(!Number.isFinite(price)||price<=0)return {rows,closed:false};
@@ -75,34 +65,47 @@
    open();
   }
 
-  async function mt5(){
-   const key=getKey(),sym=market.symbol;
+  async function twelve(){
+   const key=getKey();if(!key)throw Object.assign(Error('Add your Twelve Data API key to stream '+market.name+'.'),{code:'key'});
+   const base='https://api.twelvedata.com/',q=s=>s+(s.includes('?')?'&':'?')+'apikey='+encodeURIComponent(key);
    async function history(){
-    const bars=await rpc('mm_mt5_history',{p_key:key,p_symbol:sym,p_tf:minutes,p_limit:1500});
-    const fresh=(bars||[]).map(b=>({timestamp:+b.t,open:+b.o,high:+b.h,low:+b.l,close:+b.c,volume:+b.v})).filter(r=>Number.isFinite(r.timestamp)&&r.close>0);
-    if(!fresh.length)throw Object.assign(Error('No MT5 prices for '+sym+' yet. Open MT5 with the Making Money Bridge running and '+sym+' in Market Watch.'),{code:'bridge'});
+    const j=await getJSON(q(base+'time_series?symbol='+encodeURIComponent(market.td)+'&interval='+TD_INTERVAL[minutes]+'&outputsize=1500&timezone=UTC&order=asc'));
+    if(j.status==='error')throw Object.assign(Error('Twelve Data: '+j.message),{code:j.code});
+    const fresh=(j.values||[]).map(v=>({timestamp:Date.parse(v.datetime.replace(' ','T')+'Z'),open:+v.open,high:+v.high,low:+v.low,close:+v.close,volume:+(v.volume||0)})).filter(r=>Number.isFinite(r.timestamp)&&r.close>0);
+    if(fresh.length<80)throw Error('Twelve Data returned only '+fresh.length+' candles for '+market.name+'.');
+    // Keep any locally built candles newer than the provider's last candle.
     const lastFresh=fresh.at(-1).timestamp;rows=[...fresh,...rows.filter(r=>r.timestamp>lastFresh)];
    }
    status('Loading history…','wait');await history();emit(true);
-   later(function resync(){history().then(()=>emit(true)).catch(()=>{});later(resync,5*60000);},5*60000);
-   let lastTickMs=0;
+   later(function resync(){history().then(()=>emit(true)).catch(()=>{});later(resync,15*60000);},15*60000);
+   const tick=(price,time)=>{const r=applyTick(rows,price,time,minutes);emit(r.closed);};
+   let pollMs=8000;
    const poll=async()=>{
-    try{
-     const t=(await rpc('mm_mt5_tick',{p_key:key,p_symbol:sym}))?.[0];
-     if(!t)status('MT5 is not sending '+sym,'error');
-     else if(t.age_s>20)status('MT5 offline · last price '+Math.round(t.age_s)+' s ago','wait');
-     else{if(t.tick_ms!==lastTickMs){lastTickMs=t.tick_ms;const r=applyTick(rows,+t.bid,+t.tick_ms,minutes);emit(r.closed);}status('LIVE · MT5 · your broker');}
-    }catch(e){status('Connection problem · retrying','wait');}
-    later(poll,1000);
+    try{const j=await getJSON(q(base+'price?symbol='+encodeURIComponent(market.td)));
+     if(j.status==='error'){if(j.code===429){pollMs=60000;status('Rate limit reached · retrying in 60 s','wait');}else throw Error('Twelve Data: '+j.message);}
+     else{pollMs=8000;tick(+j.price,Date.now());status('LIVE · Twelve Data · updates every 8 s','poll');}
+    }catch(e){status('Price check failed · retrying','wait');}
+    later(poll,pollMs);
    };
-   poll();
+   // Try the real-time stream first; fall back to polling if the plan has no access.
+   let streamed=false;
+   try{
+    socket=new WebSocket('wss://ws.twelvedata.com/v1/quotes/price?apikey='+encodeURIComponent(key));
+    const beat=setInterval(()=>{if(socket?.readyState===1)socket.send(JSON.stringify({action:'heartbeat'}));},10000);timers.push(beat);
+    socket.onopen=()=>socket.send(JSON.stringify({action:'subscribe',params:{symbols:market.td}}));
+    socket.onmessage=e=>{let m;try{m=JSON.parse(e.data);}catch{return;}
+     if(m.event==='subscribe-status'){if(m.status==='ok'&&(m.success||[]).length){streamed=true;status('LIVE · Twelve Data stream');}else{socket.close();}}
+     if(m.event==='price'&&m.symbol===market.td){streamed=true;tick(+m.price,(m.timestamp||Date.now()/1000)*1000);status('LIVE · Twelve Data stream');}};
+    socket.onclose=()=>{if(!stopped&&!streamed)poll();else if(!stopped){streamed=false;status('Stream closed · switching to updates every 8 s','wait');poll();}};
+    later(()=>{if(!streamed){socket?.close();}},6000);
+   }catch{poll();}
   }
 
-  (market.source==='kraken'?kraken():mt5()).catch(fail);
+  (market.source==='kraken'?kraken():twelve()).catch(fail);
   return {stop(){stopped=true;timers.forEach(t=>{clearTimeout(t);clearInterval(t);});if(socket){socket.onclose=null;try{socket.close();}catch{}}}};
  }
 
- const api={get MARKETS(){return markets();},byId,connect,applyTick,mergeCandle,getKey,setKey,setMt5Symbols,connectionCode,listMt5};
+ const api={MARKETS,byId,connect,applyTick,mergeCandle,getKey,setKey};
  if(typeof module!=='undefined')module.exports=api;
  if(typeof window!=='undefined')window.MMLiveFeed=api;
 })();
