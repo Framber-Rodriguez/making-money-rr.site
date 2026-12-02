@@ -14,7 +14,7 @@
  function fillMarkets(){
   const sel=$('pair'),groups=new Map();
   for(const m of Feed.MARKETS){if(!groups.has(m.group)){const g=document.createElement('optgroup');g.label=m.group;groups.set(m.group,g);}const o=document.createElement('option');o.value=m.id;o.textContent=m.name;groups.get(m.group).append(o);}
-  sel.replaceChildren(...groups.values());sel.value='XAUUSD';
+  sel.replaceChildren(...groups.values());sel.value='BTCUSD';
  }
 
  function onUpdate(rows){
@@ -35,20 +35,21 @@
  }
  function start(){
   const m=market();if(!m)return;
-  if(m.source==='twelve'&&!Feed.getKey()){openData(m.name+' streams through Twelve Data. Add your free API key to start.');return;}
   feed?.stop();lastClosedAt=0;running=true;$('live').disabled=true;$('pauseLive').disabled=false;
   window.dispatchEvent(new CustomEvent('mmstart'));
   feedStatus('Connecting…','wait');
   feed=Feed.connect(m,minutes(),{
    update:onUpdate,status:feedStatus,
-   error:msg=>{feedStatus('Feed error','error');window.dispatchEvent(new CustomEvent('mmpricesinvalid',{detail:{message:msg}}));if(/api key|apikey/i.test(msg))openData(msg);}
+   error:msg=>{feedStatus('Feed error','error');window.dispatchEvent(new CustomEvent('mmpricesinvalid',{detail:{message:msg}}));}
   });
  }
  window.MMstopAnalysis=()=>stop(false);
  window.MMMonitorState=()=>({active:running,symbol:$('pair').value,minutes:minutes()});
 
- /* Twelve Data key dialog */
- function openData(message){const d=$('dataDialog');$('tdKey').value=Feed.getKey();$('dataFeedback').textContent=message||'';if(!d.open)d.showModal();$('appMenu').open=false;}
+ /* TradingView indicator dialog: loads the Pine Script so it can be copied. */
+ let pine='';
+ async function openTv(){const d=$('tvDialog');if(!d.open)d.showModal();$('appMenu').open=false;
+  if(!pine){try{const r=await fetch('tradingview/making-money-signal-desk.pine',{cache:'no-cache'});if(!r.ok)throw Error();pine=await r.text();$('tvCode').value=pine;}catch{$('tvFeedback').textContent='Could not load the code here. Use the download link instead.';}}}
 
  /* Watchlist */
  let watch=[];
@@ -71,10 +72,9 @@
   for(const id of ['pair','tf'])$(id).addEventListener('change',()=>{paintWatch();if(running)start();});
   $('watchSave').onclick=()=>{const id=$('pair').value;watch=watch.includes(id)?watch.filter(x=>x!==id):[...watch,id].slice(-12);saveWatch();paintWatch();};
   $('notify').addEventListener('change',async e=>{if(e.target.checked&&window.Notification&&Notification.permission!=='granted'){const p=await Notification.requestPermission().catch(()=>'denied');if(p!=='granted'){e.target.checked=false;feedStatus('Alerts blocked by browser','error');}}});
-  for(const b of document.querySelectorAll('[data-open-data]'))b.addEventListener('click',()=>openData());
-  $('closeData').onclick=()=>$('dataDialog').close();
-  $('dataForm').addEventListener('submit',e=>{e.preventDefault();const v=$('tdKey').value.trim();if(!/^[A-Za-z0-9]{16,64}$/.test(v)){$('dataFeedback').textContent='That does not look like a Twelve Data API key.';return;}Feed.setKey(v);$('dataFeedback').textContent='Saved on this device.';$('dataDialog').close();if(window.MMAuth?.signedIn()&&market()?.source==='twelve')start();});
-  $('removeKey').onclick=()=>{Feed.setKey('');$('tdKey').value='';$('dataFeedback').textContent='Key removed from this device.';if(running&&market().source==='twelve')stop(true);};
+  for(const b of document.querySelectorAll('[data-open-tv]'))b.addEventListener('click',openTv);
+  $('closeTv').onclick=()=>$('tvDialog').close();
+  $('copyTv').onclick=async()=>{if(!pine)return;try{await navigator.clipboard.writeText(pine);$('tvFeedback').textContent='Copied. Paste it into the TradingView Pine Editor.';}catch{$('tvCode').select();$('tvFeedback').textContent='Select all the code and copy it.';}};
   let acknowledged=false;try{acknowledged=localStorage.getItem('making-money-notice-v1')==='seen';}catch{}
   $('riskNotice').hidden=acknowledged;$('acknowledgeRisk').onclick=()=>{try{localStorage.setItem('making-money-notice-v1','seen');}catch{}$('riskNotice').hidden=true;};
   // Warn if a running feed goes quiet (crypto ticks constantly; markets can be closed).
