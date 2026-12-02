@@ -14,7 +14,7 @@
  function fillMarkets(){
   const sel=$('pair'),groups=new Map();
   for(const m of Feed.MARKETS){if(!groups.has(m.group)){const g=document.createElement('optgroup');g.label=m.group;groups.set(m.group,g);}const o=document.createElement('option');o.value=m.id;o.textContent=m.name;groups.get(m.group).append(o);}
-  sel.replaceChildren(...groups.values());sel.value='XAUUSD';
+  const keep=sel.value;sel.replaceChildren(...groups.values());sel.value=keep&&Feed.byId(keep)&&[...sel.options].some(o=>o.value===keep)?keep:'MT5:XAUUSD';
  }
 
  function onUpdate(rows){
@@ -35,20 +35,28 @@
  }
  function start(){
   const m=market();if(!m)return;
-  if(m.source==='twelve'&&!Feed.getKey()){openData(m.name+' streams through Twelve Data. Add your free API key to start.');return;}
   feed?.stop();lastClosedAt=0;running=true;$('live').disabled=true;$('pauseLive').disabled=false;
   window.dispatchEvent(new CustomEvent('mmstart'));
   feedStatus('Connecting…','wait');
   feed=Feed.connect(m,minutes(),{
    update:onUpdate,status:feedStatus,
-   error:msg=>{feedStatus('Feed error','error');window.dispatchEvent(new CustomEvent('mmpricesinvalid',{detail:{message:msg}}));if(/api key|apikey/i.test(msg))openData(msg);}
+   error:msg=>{feedStatus('Feed error','error');window.dispatchEvent(new CustomEvent('mmpricesinvalid',{detail:{message:msg}}));if(/MT5|bridge/i.test(msg))openData(msg);}
   });
  }
  window.MMstopAnalysis=()=>stop(false);
  window.MMMonitorState=()=>({active:running,symbol:$('pair').value,minutes:minutes()});
 
- /* Twelve Data key dialog */
- function openData(message){const d=$('dataDialog');$('tdKey').value=Feed.getKey();$('dataFeedback').textContent=message||'';if(!d.open)d.showModal();$('appMenu').open=false;}
+ /* MT5 bridge: connection code dialog and the list of symbols MT5 is sending */
+ function openData(message){const d=$('dataDialog');$('bridgeCode').value=Feed.connectionCode()||'Connecting to server… reopen in a moment.';$('dataFeedback').textContent=message||'';if(!d.open)d.showModal();$('appMenu').open=false;refreshSymbols(true);}
+ async function refreshSymbols(report){
+  if(!window.MMSupabase)return;
+  try{const list=await Feed.listMt5();
+   if(list.length){Feed.setMt5Symbols(list.map(r=>r.symbol));fillMarkets();paintWatch();}
+   const live=list.filter(r=>r.age_s<20);
+   if(report)$('bridgeStatus').textContent=!list.length?'Waiting for MT5… nothing received yet with this code.':live.length?'● Connected · receiving '+live.length+' symbol'+(live.length>1?'s':'')+': '+live.map(r=>r.symbol).slice(0,12).join(', ')+(live.length>12?'…':''):'MT5 is offline (last update '+Math.round(Math.min(...list.map(r=>r.age_s))/60)+' min ago). Open MT5 with the bridge running.';
+   $('bridgeStatus').dataset.state=live.length?'live':'wait';
+  }catch(e){if(report){$('bridgeStatus').textContent=e.message;$('bridgeStatus').dataset.state='error';}}
+ }
 
  /* Watchlist */
  let watch=[];
@@ -73,8 +81,9 @@
   $('notify').addEventListener('change',async e=>{if(e.target.checked&&window.Notification&&Notification.permission!=='granted'){const p=await Notification.requestPermission().catch(()=>'denied');if(p!=='granted'){e.target.checked=false;feedStatus('Alerts blocked by browser','error');}}});
   for(const b of document.querySelectorAll('[data-open-data]'))b.addEventListener('click',()=>openData());
   $('closeData').onclick=()=>$('dataDialog').close();
-  $('dataForm').addEventListener('submit',e=>{e.preventDefault();const v=$('tdKey').value.trim();if(!/^[A-Za-z0-9]{16,64}$/.test(v)){$('dataFeedback').textContent='That does not look like a Twelve Data API key.';return;}Feed.setKey(v);$('dataFeedback').textContent='Saved on this device.';$('dataDialog').close();if(window.MMAuth?.signedIn()&&market()?.source==='twelve')start();});
-  $('removeKey').onclick=()=>{Feed.setKey('');$('tdKey').value='';$('dataFeedback').textContent='Key removed from this device.';if(running&&market().source==='twelve')stop(true);};
+  $('copyCode').onclick=async()=>{const v=Feed.connectionCode();if(!v)return;try{await navigator.clipboard.writeText(v);$('dataFeedback').textContent='Copied. Paste it into the EA\'s ConnectionCode.';}catch{$('bridgeCode').select();$('dataFeedback').textContent='Select the code and copy it.';}};
+  $('useCode').onclick=()=>{const parts=$('pasteCode').value.trim().split('|'),k=parts.at(-1);if(!k||k.length<24){$('dataFeedback').textContent='Paste the full connection code you put in MT5.';return;}Feed.setKey(k);$('bridgeCode').value=Feed.connectionCode();$('pasteCode').value='';$('dataFeedback').textContent='This device now uses the same MT5 connection.';refreshSymbols(true);if(running)start();};
+  window.addEventListener('mmserver',()=>refreshSymbols(false));setInterval(()=>{if(window.MMAuth?.signedIn())refreshSymbols($('dataDialog').open);},30000);
   let acknowledged=false;try{acknowledged=localStorage.getItem('making-money-notice-v1')==='seen';}catch{}
   $('riskNotice').hidden=acknowledged;$('acknowledgeRisk').onclick=()=>{try{localStorage.setItem('making-money-notice-v1','seen');}catch{}$('riskNotice').hidden=true;};
   // Warn if a running feed goes quiet (crypto ticks constantly; markets can be closed).
