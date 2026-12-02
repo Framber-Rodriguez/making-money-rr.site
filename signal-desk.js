@@ -133,7 +133,7 @@
  const fires=n=>n?'🔥'.repeat(n):'—';
  function set(id,v){const el=$(id);if(el)el.textContent=v;}
  function tone(id,cls){const el=$(id);if(el){el.classList.remove('up','down','neutral','hi','mid','lo');if(cls)el.classList.add(cls);}}
- function rateCell(id,r){set(id,r.p===null?'n<12':pctTxt(r.p)+' · '+level(r.p));tone(id,r.p===null?null:r.p>=.65?'hi':r.p>=.45?'mid':'lo');}
+ function rateCell(id,r){set(id,r.p===null?'Few samples':pctTxt(r.p)+' · '+level(r.p));tone(id,r.p===null?null:r.p>=.65?'hi':r.p>=.45?'mid':'lo');}
 
  function ensureChart(){
   if(chart||!window.LightweightCharts||!$('sdChart'))return !!chart;
@@ -195,10 +195,13 @@
 
  function label(){const sel=$('pair');return sel?.selectedOptions?.[0]?.textContent||sel?.value||'Market';}
  window.addEventListener('mmprices',e=>{const d=e.detail||{};if(!Array.isArray(d.rows))return;lastSymbol=label();try{render(analyze(d.rows,{minutes:30}),lastSymbol);}catch(err){set('sdEmptyText','Signal desk error: '+err.message);}});
- window.addEventListener('mmpricesinvalid',()=>{$('signalDesk')?.classList.remove('hasData');set('sdEmptyText','Prices could not be verified. The previous call is no longer valid — retrying automatically.');});
+ window.addEventListener('mmpricesinvalid',e=>{lastResult=null;$('signalDesk')?.classList.remove('hasData');set('sdEmptyText',(e.detail?.message||'Prices could not be verified.')+' The previous call is no longer valid.');});
+ window.addEventListener('mmtick',e=>{const r=e.detail?.row;if(!r||!lastResult)return;set('sdPrice',fmt(r.close,r.close));
+  if(candles){try{candles.update({time:Math.floor(r.timestamp/1000),open:r.open,high:r.high,low:r.low,close:r.close});}catch{}}
+  const el=$('sdPrice');if(el){const prev=Number(el.dataset.v);el.dataset.v=r.close;el.classList.remove('tickUp','tickDown');void el.offsetWidth;if(prev)el.classList.add(r.close>=prev?'tickUp':'tickDown');}});
  document.addEventListener('DOMContentLoaded',()=>{
-  $('sdStart')?.addEventListener('click',()=>$('live')?.click());
-  const reset=()=>{lastResult=null;identity='';$('signalDesk')?.classList.remove('hasData');set('sdEmptyText','Press Start scanning to load '+label()+'.');};
+  $('sdStart')?.addEventListener('click',()=>$('live')?.click());setTimeout(()=>set('sdSymbol',label()),0);$('pair')?.addEventListener('change',()=>set('sdSymbol',label()));
+  const reset=()=>{lastResult=null;identity='';$('signalDesk')?.classList.remove('hasData');set('sdEmptyText','Press Start to stream '+label()+' live.');};
   $('pair')?.addEventListener('change',reset);$('tf')?.addEventListener('change',reset);
  });
 })();
