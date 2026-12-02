@@ -28,3 +28,52 @@ body:not(.analysisAccess) #visualReview{display:none!important}
 .dailyQuote{margin:0 0 24px;border-left:3px solid var(--accent);background:linear-gradient(110deg,#122a1a,#0a100c);padding:20px 24px}.dailyQuote .eyebrow{margin:0 0 10px}.dailyQuote #dailyQuoteText{color:#e2f7e8;font-size:clamp(18px,2vw,24px);line-height:1.5;margin:0 0 12px}#knowledgePanel{margin-bottom:24px}#knowledgePanel p{line-height:1.6}#knowledgePanel li{padding:6px 0;color:#b8d8c4}#knowledgePanel details{padding:14px 0;border-top:1px solid var(--line)}
 
 .marketCoverage{margin:28px 0;padding:20px;border:1px solid var(--line);border-radius:12px;background:#080e0b}.coverageScroll{overflow-x:auto;margin:18px 0}.marketCoverage table{border-collapse:collapse;width:100%;min-width:650px;font-size:14px;text-align:left}.marketCoverage caption{text-align:left;padding-bottom:12px;color:#b8d8c4}.marketCoverage th,.marketCoverage td{padding:12px;border-bottom:1px solid var(--line);vertical-align:top}.marketCoverage th{color:var(--accent)}.marketCoverage .selectedMarket{background:#12321f}
+
+/* ===== Signal Desk & professional layout (v18) ===== */
+:root{--accent:#22e584;--sell:#ff5d73;--path:#7aa7ff;--warn:#ffb347;--panel:#0c1210;--panel2:#09100c;--line:#1f3327;--muted:#8fa89a}
+main{max-width:1320px}
+.intro{margin-bottom:20px}.intro h1{letter-spacing:-.02em}.lede{margin:4px 0 0;color:#a9bfb0;max-width:620px}
+section{border-radius:14px}
+.primaryBtn,#live{background:var(--accent)!important;color:#03200f!important;border-color:var(--accent)!important;font-weight:700}
+.signalDesk{padding:0;overflow:hidden;border-color:#24402f;background:linear-gradient(180deg,#0e1712,#0a0f0c)}
+.deskHead{display:flex;justify-content:space-between;align-items:flex-end;gap:20px;flex-wrap:wrap;padding:22px 24px;border-bottom:1px solid var(--line)}
+.deskHead h2{margin:4px 0;font-size:clamp(22px,2.6vw,30px)}.deskHead .eyebrow{margin:0}.deskHead .small{margin:0}
+.livePrice{color:var(--accent);font-variant-numeric:tabular-nums;margin-left:8px}
+.deskControls{display:flex;gap:12px;align-items:flex-end;flex-wrap:wrap}.deskControls label{flex:none;min-width:170px;margin:0}.deskControls select{margin:6px 0 0}
+.deskButtons{display:flex;gap:10px;align-items:center}.deskButtons .toggle{min-width:0;font-size:13px}
+.deskEmpty{text-align:center;padding:56px 24px}.deskEmpty p{max-width:520px;margin:10px auto 22px}
+.pulse{width:14px;height:14px;border-radius:50%;background:var(--accent);margin:0 auto 14px;box-shadow:0 0 0 0 #22e58488;animation:pulse 1.8s infinite}@keyframes pulse{70%{box-shadow:0 0 0 18px #22e58400}100%{box-shadow:0 0 0 0 #22e58400}}
+.signalDesk .deskBody{display:none}.signalDesk.hasData .deskBody{display:block}.signalDesk.hasData .deskEmpty{display:none}
+.callBanner{display:flex;align-items:center;gap:20px;flex-wrap:wrap;margin:18px 24px 0;padding:14px 20px;border-radius:12px;border:1px solid var(--line);background:#0f1813}
+.callBanner p{margin:0}.callLabel{display:block;font-size:12px;letter-spacing:.12em;text-transform:uppercase;color:var(--muted)}
+#sdAction{font-size:34px;letter-spacing:.04em;color:#e8f5ee}
+[data-action=BUY] .callBanner{border-color:var(--accent);background:linear-gradient(90deg,#123a23,#0f1813)}[data-action=BUY] #sdAction{color:var(--accent)}
+[data-action=SELL] .callBanner{border-color:var(--sell);background:linear-gradient(90deg,#3a1219,#0f1813)}[data-action=SELL] #sdAction{color:var(--sell)}
+.deskGrid{display:grid;grid-template-columns:minmax(0,1fr) 330px;gap:18px;padding:18px 24px}
+.chartCard{display:flex;flex-direction:column;min-width:0;border:1px solid var(--line);border-radius:12px;background:var(--panel2);padding:10px}
+#sdChart{flex:1;min-height:420px;width:100%}
+.legend{display:flex;flex-wrap:wrap;gap:6px 16px;margin:8px 4px 2px;padding:0;list-style:none}.legend li{padding:0;font-size:12px;color:var(--muted);display:flex;align-items:center;gap:6px}.legend i{display:inline-block;width:18px;height:3px;border-radius:2px}
+.lgPath{background:var(--path)}.lgBand{background:repeating-linear-gradient(90deg,#7aa7ff88 0 4px,transparent 4px 7px)}.lgLevel{background:var(--warn)}.lgTp{background:var(--accent)}.lgSl{background:var(--sell)}
+.obScanner{border:1px solid var(--line);border-radius:12px;background:#e9eef0;color:#26323a;overflow:hidden;align-self:start}
+.obScanner h3{margin:0;padding:10px;text-align:center;background:#9aa6ae;color:#1b252c;font-size:15px}
+.obScanner table{width:100%;border-collapse:collapse;font-size:13px}.obScanner table+table{border-top:6px solid #d5dde1}
+.obScanner th,.obScanner td{padding:8px 10px;border-bottom:1px solid #d5dde1;text-align:left}.obScanner th{font-weight:600;color:#4a5963;text-transform:uppercase;font-size:11.5px;letter-spacing:.03em;width:52%}
+.obScanner td{text-align:center;font-variant-numeric:tabular-nums;color:#26323a;background:#dfe6ea}
+.obScanner .group th{text-align:center;background:#eef2f4;color:#2c3a44}
+.obScanner td.up{background:#c9f3dc;color:#0b6b3a}.obScanner td.down{background:#f7c9cf;color:#9b1c2e}.obScanner td.neutral{background:#e4e7ea}
+.obScanner td.hi{background:#c9f3dc;color:#0b6b3a}.obScanner td.mid{background:#fbe7c0;color:#7a5200}.obScanner td.lo{background:#f7c9cf;color:#9b1c2e}
+.obScanner td.rating{background:#fbe7c0;font-size:16px}
+.cardsRow{display:grid;grid-template-columns:1fr 1fr 1.25fr;gap:18px;padding:0 24px}
+.sideCard,.planCard{border:1px solid var(--line);border-radius:12px;background:var(--panel);padding:16px 18px}
+.cardHead{display:flex;justify-content:space-between;align-items:center;font-weight:700;letter-spacing:.06em;color:#dfeee5}
+.sideCard.buy .cardHead span{color:var(--accent)}.sideCard.sell .cardHead span{color:var(--sell)}
+.prob{margin:12px 0 10px}.prob strong{display:block;font-size:40px;line-height:1.1;font-variant-numeric:tabular-nums}.prob span{font-size:12.5px;color:var(--muted)}
+.bar{height:6px;border-radius:4px;background:#1c2b22;overflow:hidden}.bar i{display:block;height:100%;width:0;transition:width .5s}.buy .bar i{background:var(--accent)}.sell .bar i{background:var(--sell)}
+.sideCard dl,.planCard dl{grid-template-columns:auto 1fr;gap:8px 12px;margin:14px 0 0}.sideCard dd,.planCard dd{font-variant-numeric:tabular-nums;font-weight:600;color:#e3efe8}
+.sideCard[data-grade=A],.sideCard[data-grade=B]{box-shadow:inset 0 0 0 1px #22e58455}.sideCard.sell[data-grade=A],.sideCard.sell[data-grade=B]{box-shadow:inset 0 0 0 1px #ff5d7355}.sideCard[data-grade=D]{opacity:.72}
+.planCard dd.up{color:var(--accent)}.planCard dd.down{color:var(--sell)}#sdPlanSide{font-size:12px;color:var(--muted);letter-spacing:.04em}
+.why{margin:14px 0 0;padding-left:18px}.why li{padding:3px 0;font-size:13px;color:#b8d8c4}
+.deskNote{padding:0 24px;margin:12px 0}.deskNote:last-child{margin-bottom:20px}
+.layout{margin-top:4px}
+@media(max-width:1100px){.deskGrid{grid-template-columns:1fr}.obScanner{max-width:none}.cardsRow{grid-template-columns:1fr 1fr}.planCard{grid-column:1/-1}}
+@media(max-width:650px){.deskHead,.deskGrid,.cardsRow,.deskNote{padding-left:14px;padding-right:14px}.callBanner{margin:14px 14px 0}.deskControls{width:100%}.deskControls label{flex:1;min-width:140px}.deskButtons{width:100%;flex-wrap:wrap}.deskButtons button{flex:1}#sdChart{min-height:340px}.cardsRow{grid-template-columns:1fr}.prob strong{font-size:34px}#sdAction{font-size:28px}}

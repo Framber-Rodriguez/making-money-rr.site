@@ -8,6 +8,7 @@ Making Money market analysis application.
 Serve this directory with any static HTTP server, for example `python -m http.server 8000`, then open http://localhost:8000. HTTPS is required for screen sharing on a deployed site.
 
 ## Features
+- Signal Desk: automated BUY / SELL / WAIT call with entry, stop and two targets; buy and sell probabilities with A–D quality grades; projected 30-minute price path with a 25–75% range drawn on the chart; OB-style structure scanner (trend, valid highs/lows, LH/LL, state, continuation rate, trend streak, retest odds, 🔥 rating).
 - TradingView charts for XAU/USD, Bitcoin, Ethereum and Solana.
 - CSV price import and experimental 30-minute directional estimates.
 - Kraken crypto monitoring while the page is open.
