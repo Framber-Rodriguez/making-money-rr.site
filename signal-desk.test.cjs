@@ -17,3 +17,9 @@ test('strategy record has no look-ahead: adding future candles does not change p
  const d=series(700,1.2),a=desk.analyze(d.slice(0,600)).strategy.records.pullback,b=desk.analyze(d).strategy.records.pullback;
  const old=new Set(a.recent.map(t=>t.time+':'+t.r));const shared=b.recent.filter(t=>t.time<=a.recent.at(-1)?.time);for(const t of shared)if(t.time>=(a.recent[0]?.time??0))assert.ok(old.has(t.time+':'+t.r));
 });
+test('live journal pauses a strategy whose recent live signals lose money, and only then',()=>{
+ const d=series(700,1.2),base=desk.analyze(d),id=base.strategy.id;if(!id)return;
+ const bad={[id]:{trades:25,wins:8,winRate:.32,expectancy:-.2}},good={[id]:{trades:25,wins:15,winRate:.6,expectancy:.4}},few={[id]:{trades:5,wins:0,winRate:0,expectancy:-1}};
+ const p=desk.analyze(d,{live:bad}).strategy;assert.equal(p.paused,true);assert.equal(p.action,'WAIT');assert.equal(p.rawAction,base.strategy.action);assert.match(p.reason,/paused/);
+ assert.equal(desk.analyze(d,{live:good}).strategy.paused,false);assert.equal(desk.analyze(d,{live:few}).strategy.paused,false);
+});

@@ -112,3 +112,4 @@ textarea{display:block;width:100%;background:#080d0a;border:1px solid #304638;co
 .stRecent i.win{background:#22e584}.stRecent i.loss{background:#ff5d73}
 @media (max-width:650px){.strategyCard{grid-template-columns:1fr;margin:14px 14px 0;padding:14px}}
 .stStats dd.hi{color:#22e584}.stStats dd.mid{color:#ffb347}.stStats dd.lo{color:#ff5d73}
+.stStats .stSep{border-top:1px solid #22362a;padding-top:8px;margin-top:4px}.stRecent i.open{background:#7aa7ff}

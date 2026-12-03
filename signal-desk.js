@@ -73,7 +73,7 @@
   range:{name:'Range',regime:'Sideways',how:'In a sideways box, buy a rejection at the bottom and sell a rejection at the top.'},
   counter:{name:'Counter-trend',regime:'Exhaustion',how:'Fade an overstretched move. Switched off: lowest win rate, not suitable for beginners.',off:true}
  };
- const STOP_ATR=1,TARGET_ATR=1.5,MIN_TRADES=12;
+ const STOP_ATR=1,TARGET_ATR=1.5,MIN_TRADES=12,LIVE_MIN=20,WINDOW=700;
  function strategyEngine(data,ind,H,opts={}){
   const {e21,e50,atr,rsi,S}=ind,n=data.length,minWin=opts.minWin??.6,minExp=opts.minExp??.15,hold=2*H;
   const bw=new Array(n).fill(null);
@@ -117,14 +117,21 @@
   else if(!proven)reason=STRATEGIES[id].name+' won '+Math.round(rec.winRate*100)+'% here (avg '+(rec.expectancy>=0?'+':'')+rec.expectancy.toFixed(2)+' R). Below the safety filter, so no trade.';
   else if(!side)reason=STRATEGIES[id].name+' is proven here. Waiting for its entry candle.';
   else{action=side==='buy'?'BUY':'SELL';reason=STRATEGIES[id].name+' entry: won '+rec.wins+' of its last '+rec.trades+' signals on this chart.';}
+  // Learning from its own live mistakes: the journal keeps grading every real
+  // signal. If the recent LIVE results of this strategy lose money, it is paused
+  // (still tracked, so it restarts by itself once its live record recovers).
+  const rawAction=action,live=id&&opts.live?opts.live[id]:null;
+  const paused=!!live&&live.trades>=LIVE_MIN&&(live.expectancy<=0||live.winRate<.45);
+  if(paused&&action!=='WAIT'){action='WAIT';}
+  if(paused)reason=STRATEGIES[id].name+' is paused: its last '+live.trades+' live signals won '+Math.round(live.winRate*100)+'% (avg '+(live.expectancy>=0?'+':'')+live.expectancy.toFixed(2)+' R). It stays tracked and restarts when live results recover.';
   const a=atr[now],price=data[now].close,s=S[now];let waitFor='';
-  if(action==='WAIT'&&id&&proven){
+  if(action==='WAIT'&&id&&proven&&!paused){
    if(id==='pullback')waitFor=g.dir>0?'Buy when price dips to about '+e21[now].toFixed(dp(price))+' (21 EMA) and a green candle closes above it.':'Sell when price bounces to about '+e21[now].toFixed(dp(price))+' (21 EMA) and a red candle closes below it.';
    if(id==='breakout')waitFor='Buy on a strong close above '+boxHi(n).toFixed(dp(price))+' or sell on a strong close below '+boxLo(n).toFixed(dp(price))+'.';
    if(id==='range')waitFor='Buy a green rejection near '+s.low.toFixed(dp(price))+' or sell a red rejection near '+s.high.toFixed(dp(price))+'.';
   }
   return {id,name:id?STRATEGIES[id].name:'None',regime:id?STRATEGIES[id].regime+(g.dir>0?' up':g.dir<0?' down':''):'Unclear',how:id?STRATEGIES[id].how:'',
-   record:rec,records,proven,action,side:side||(g?.dir>0?'buy':g?.dir<0?'sell':null),reason,waitFor,minWin,
+   record:rec,records,proven:proven&&!paused,paused,live,rawAction,action,side:side||(g?.dir>0?'buy':g?.dir<0?'sell':null),reason,waitFor,minWin,
    stop:action==='BUY'?price-STOP_ATR*a:action==='SELL'?price+STOP_ATR*a:null,target:action==='BUY'?price+TARGET_ATR*a:action==='SELL'?price-TARGET_ATR*a:null};
  }
 
@@ -195,7 +202,7 @@
  }
  function dp(p){return p>=1000?2:p>=10?3:p>=1?4:6;}
 
- const api={analyze,strategyEngine,STRATEGIES,structure,ema,atrSeries,rsiSeries,simulate,dp,level};
+ const api={WINDOW,analyze,strategyEngine,STRATEGIES,structure,ema,atrSeries,rsiSeries,simulate,dp,level};
  if(typeof module!=='undefined')module.exports=api;
  if(typeof window==='undefined'||typeof document==='undefined')return;
  window.MMSignalDesk=api;
@@ -237,8 +244,13 @@
   set('stRecord',rec&&rec.trades?rec.wins+' won · '+rec.losses+' lost':'No past signals');
   set('stWin',rec&&rec.winRate!==null?Math.round(rec.winRate*100)+'%'+(rec.trades<12?' (too few)':''):'—');tone('stWin',rec&&rec.winRate!==null?(rec.winRate>=st.minWin?'hi':rec.winRate>=.45?'mid':'lo'):null);
   set('stExp',rec&&rec.trades?(rec.expectancy>=0?'+':'')+rec.expectancy.toFixed(2)+' R':'—');
-  set('stFilter',st.proven?'✅ Passed':'⛔ Not passed');tone('stFilter',st.proven?'hi':'lo');
+  set('stFilter',st.paused?'⏸ Paused by live results':st.proven?'✅ Passed':'⛔ Not passed');tone('stFilter',st.proven?'hi':'lo');
   const dots=$('stRecent');if(dots){dots.replaceChildren(...(rec?.recent||[]).map(t=>{const b=document.createElement('i');b.className=t.r>0?'win':'loss';b.title=t.side.toUpperCase()+' '+new Date(t.time).toLocaleString()+' · '+(t.r>0?'won':'lost')+' '+t.r.toFixed(2)+' R';return b;}));}
+  const lj=journalData?.stats,lv=st.id&&lj?lj[st.id]:null;
+  set('stLive',!lj?'Sign in to see the live record':!lv||!lv.trades?'No closed live signals yet'+(lv?.open?' · '+lv.open+' open':''):lv.wins+' won · '+lv.losses+' lost · '+Math.round(lv.winRate*100)+'% · '+(lv.expectancy>=0?'+':'')+lv.expectancy.toFixed(2)+' R'+(lv.open?' · '+lv.open+' open':''));
+  tone('stLive',lv&&lv.trades?(lv.expectancy>0?'hi':'lo'):null);
+  const la=lj?.all;set('stLiveAll',la&&la.trades?la.wins+' won · '+la.losses+' lost · '+Math.round(la.winRate*100)+'%':'—');
+  const ld=$('stLiveRecent');if(ld){ld.replaceChildren(...(journalData?.recent||[]).slice(0,10).map(t=>{const b=document.createElement('i');b.className=t.status==='open'?'open':t.status==='win'?'win':'loss';b.title=STRATEGIES[t.strategy].name+' '+t.side.toUpperCase()+' '+new Date(t.candle_at).toLocaleString()+' · '+t.status;return b;}));}
   for(const k of ['pullback','breakout','range','counter']){const li=$('st_'+k);if(!li)continue;li.classList.toggle('active',st.id===k);const v=st.records[k];const tag=li.querySelector('small');if(tag)tag.textContent=k==='counter'?'off for safety':!v||!v.trades?'no signals yet':v.trades<12?v.wins+' of '+v.trades+' · too few':Math.round(v.winRate*100)+'% of '+v.trades;}
   // Buy/Sell cards
   for(const k of ['buy','sell']){const s=r[k],live=plan.action===k.toUpperCase();
@@ -278,14 +290,27 @@
   try{if($('notify')?.checked&&window.Notification?.permission==='granted')new Notification('Making Money · '+r.plan.action+' '+symbol,{body:'Entry '+fmt(r.plan.entry,r.price)+' · Stop '+fmt(r.plan.stop,r.price)+' · TP1 '+fmt(r.plan.tp1,r.price)});}catch{}}
 
  function label(){const sel=$('pair');return sel?.selectedOptions?.[0]?.textContent||sel?.value||'Market';}
- window.addEventListener('mmprices',e=>{const d=e.detail||{};if(!Array.isArray(d.rows))return;lastSymbol=label();try{render(analyze(d.rows,{minutes:30}),lastSymbol);}catch(err){set('sdEmptyText','Signal desk error: '+err.message);}});
+ /* Live journal: every real BUY/SELL is sent to the server, which re-checks it on
+  * Kraken data and grades it later. The record comes back here and feeds the pause rule. */
+ let journalData=null,journalKey='',journalAt=0,lastRows=null,lastDetail=null;const posted=new Set();
+ const liveFrom=j=>j?.rolling||null;
+ async function refreshJournal(d,force){const key=d.symbol+'|'+d.minutes;if(!window.MMCall||!window.MMAuthHeaders?.().Authorization)return;
+  if(!force&&key===journalKey&&Date.now()-journalAt<30000)return;journalKey=key;journalAt=Date.now();
+  try{const j=await window.MMCall('journal',{symbol:d.symbol,minutes:d.minutes},'GET');if(journalKey!==key)return;journalData=j;if(lastRows)run(lastRows,lastDetail);}catch{}}
+ function postSignal(r,d){const st=r.strategy;if(!st||st.rawAction==='WAIT'||!window.MMCall||!window.MMAuthHeaders?.().Authorization)return;
+  const k=d.symbol+'|'+d.minutes+'|'+st.id+'|'+r.asOf;if(posted.has(k))return;posted.add(k);
+  window.MMCall('journal-signal',{symbol:d.symbol,minutes:d.minutes,strategy:st.id,side:st.rawAction.toLowerCase(),candleAt:r.asOf}).then(()=>refreshJournal(d,true)).catch(()=>{});}
+ function run(rows,d){const r=analyze(rows.slice(-WINDOW),{minutes:30,live:journalData&&journalKey===d.symbol+'|'+d.minutes?liveFrom(journalData):null});render(r,lastSymbol);return r;}
+ window.addEventListener('mmprices',e=>{const d=e.detail||{};if(!Array.isArray(d.rows))return;lastSymbol=label();lastRows=d.rows;lastDetail=d;
+  try{const r=run(d.rows,d);if(r.ready)postSignal(r,d);}catch(err){set('sdEmptyText','Signal desk error: '+err.message);}
+  refreshJournal(d,false);});
  window.addEventListener('mmpricesinvalid',e=>{lastResult=null;$('signalDesk')?.classList.remove('hasData');set('sdEmptyText',(e.detail?.message||'Prices could not be verified.')+' The previous call is no longer valid.');});
  window.addEventListener('mmtick',e=>{const r=e.detail?.row;if(!r||!lastResult)return;set('sdPrice',fmt(r.close,r.close));
   if(candles){try{candles.update({time:Math.floor(r.timestamp/1000),open:r.open,high:r.high,low:r.low,close:r.close});}catch{}}
   const el=$('sdPrice');if(el){const prev=Number(el.dataset.v);el.dataset.v=r.close;el.classList.remove('tickUp','tickDown');void el.offsetWidth;if(prev)el.classList.add(r.close>=prev?'tickUp':'tickDown');}});
  document.addEventListener('DOMContentLoaded',()=>{
   $('sdStart')?.addEventListener('click',()=>$('live')?.click());setTimeout(()=>set('sdSymbol',label()),0);$('pair')?.addEventListener('change',()=>set('sdSymbol',label()));
-  const reset=()=>{lastResult=null;identity='';$('signalDesk')?.classList.remove('hasData');set('sdEmptyText','Press Start to stream '+label()+' live.');};
+  const reset=()=>{lastResult=null;identity='';journalData=null;journalKey='';lastRows=null;$('signalDesk')?.classList.remove('hasData');set('sdEmptyText','Press Start to stream '+label()+' live.');};
   $('pair')?.addEventListener('change',reset);$('tf')?.addEventListener('change',reset);
  });
 })();

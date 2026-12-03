@@ -13,6 +13,7 @@ async function call(op,body,method='POST'){
  if(!response.ok){const error=Error(data.error||'Service unavailable.');error.status=response.status;throw error;}
  return data;
 }
+window.MMCall=call;
 window.MMAuthHeaders=()=>session?{Authorization:'Bearer '+session.access_token}:{};
 
 function paintProfile(account){
