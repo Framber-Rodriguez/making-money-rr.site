@@ -130,7 +130,33 @@
    if(id==='breakout')waitFor='Buy on a strong close above '+boxHi(n).toFixed(dp(price))+' or sell on a strong close below '+boxLo(n).toFixed(dp(price))+'.';
    if(id==='range')waitFor='Buy a green rejection near '+s.low.toFixed(dp(price))+' or sell a red rejection near '+s.high.toFixed(dp(price))+'.';
   }
-  return {id,name:id?STRATEGIES[id].name:'None',regime:id?STRATEGIES[id].regime+(g.dir>0?' up':g.dir<0?' down':''):'Unclear',how:id?STRATEGIES[id].how:'',
+  /* Projection that follows the active strategy and stays put:
+   *  - a running trade: path from its entry, in its direction, from that strategy's past signals
+   *  - no trade: path from the start of the current block of H candles in this market state
+   *    (pullback: with the trend; range: back toward the middle; breakout: either way until it breaks)
+   * It is only re-drawn when a new block starts, the strategy changes or a trade opens. */
+  let trade=null;
+  if(id)for(let i=now;i>=Math.max(130,now-hold+1);i--){const sd=fires(id,i);if(!sd)continue;
+   const e=data[i].close,ai=atr[i],sl=sd==='buy'?e-STOP_ATR*ai:e+STOP_ATR*ai,tp=sd==='buy'?e+TARGET_ATR*ai:e-TARGET_ATR*ai;let done=false;
+   for(let k=i+1;k<=now;k++){const c=data[k];if(sd==='buy'?(c.low<=sl||c.high>=tp):(c.high>=sl||c.low<=tp)){done=true;break;}}
+   if(!done&&proven&&!paused)trade={time:data[i].timestamp,side:sd,entry:e,stop:sl,target:tp,candles:now-i};break;}
+  let projection=null;
+  if(id){
+   const L=2*H,same=(x,y)=>!!x&&!!y&&x.id===y.id&&x.dir===y.dir;let rs=now;while(rs>130&&same(reg[rs-1],g))rs--;
+   const anchor=trade?now-trade.candles:now-((now-rs)%H),mid=i=>(S[i].high+S[i].low)/2;
+   const sgnAt=i=>trade?(trade.side==='buy'?1:-1):id==='pullback'?g.dir:id==='range'?(mid(i)>=data[i].close?1:-1):1;
+   let idx=[];
+   if(trade){for(let i=130;i+L<=anchor;i++)if(fires(id,i)===trade.side)idx.push(i);}
+   if(idx.length<5){idx=[];for(let i=Math.max(130,anchor-1500);i+L<=anchor;i++)if(same(reg[i],reg[anchor]))idx.push(i);}
+   idx=idx.slice(-300);
+   if(idx.length>=5){const sNow=sgnAt(anchor),p0=data[anchor].close,a0=atr[anchor],pts=[{time:data[anchor].timestamp,mid:p0,low:p0,high:p0}];
+    for(let k=1;k<=L;k++){const v=idx.map(i=>sgnAt(i)*(data[i+k].close-data[i].close)/atr[i]);
+     const q1=p0+sNow*quantile(v,.25)*a0,q3=p0+sNow*quantile(v,.75)*a0;pts.push({time:data[anchor].timestamp+k*(data[now].timestamp-data[now-1].timestamp),mid:p0+sNow*median(v)*a0,low:Math.min(q1,q3),high:Math.max(q1,q3)});}
+    for(let k=2;k<pts.length-1;k++)pts[k].mid=(pts[k-1].mid+pts[k].mid*2+pts[k+1].mid)/4;
+    projection={points:pts,anchor:data[anchor].timestamp,samples:idx.length,kind:trade?'trade':'state',
+     note:trade?'Path of past '+STRATEGIES[id].name+' '+trade.side+' signals, drawn from this trade\'s entry.':id==='pullback'?'Typical path while the trend continues, redrawn every '+H+' candles.':id==='range'?'Typical move back toward the middle of the range, redrawn every '+H+' candles.':'Squeeze: price can break either way. The band shows the usual size of the move.'};}
+  }
+  return {id,trade,projection,name:id?STRATEGIES[id].name:'None',regime:id?STRATEGIES[id].regime+(g.dir>0?' up':g.dir<0?' down':''):'Unclear',how:id?STRATEGIES[id].how:'',
    record:rec,records,proven:proven&&!paused,paused,live,rawAction,action,side:side||(g?.dir>0?'buy':g?.dir<0?'sell':null),reason,waitFor,minWin,
    stop:action==='BUY'?price-STOP_ATR*a:action==='SELL'?price+STOP_ATR*a:null,target:action==='BUY'?price+TARGET_ATR*a:action==='SELL'?price-TARGET_ATR*a:null};
  }
@@ -149,16 +175,12 @@
   const pool=[];for(let i=60;i+H<n;i++)pool.push({i,d:Math.abs(score(i)-sNow)+(S[i].trend===cur.trend?0:.35)});
   pool.sort((x,y)=>x.d-y.d);
   const K=clamp(Math.round(pool.length*.2),30,250),analogs=pool.slice(0,K);
-  let ups=0,buyR=[],sellR=[];const path=Array.from({length:H},()=>[]);
-  for(const {i} of analogs){if(closes[i+H]>closes[i])ups++;buyR.push(simulate(data,i,'buy',atr[i],H));sellR.push(simulate(data,i,'sell',atr[i],H));for(let k=1;k<=H;k++)path[k-1].push((closes[i+k]-closes[i])/atr[i]);}
+  let ups=0,buyR=[],sellR=[];
+  for(const {i} of analogs){if(closes[i+H]>closes[i])ups++;buyR.push(simulate(data,i,'buy',atr[i],H));sellR.push(simulate(data,i,'sell',atr[i],H));}
   const m=analogs.length,buyP=m?(ups+1)/(m+2):.5,sellP=1-buyP,avg=x=>x.reduce((s,v)=>s+v,0)/(x.length||1);
   const buyExp=avg(buyR),sellExp=avg(sellR),buyWin=buyR.filter(x=>x>0).length/(buyR.length||1),sellWin=sellR.filter(x=>x>0).length/(sellR.length||1);
   const buy={side:'buy',probability:buyP,winRate:buyWin,expectancy:buyExp,...grade(buyExp,buyP)},sell={side:'sell',probability:sellP,winRate:sellWin,expectancy:sellExp,...grade(sellExp,sellP)};
 
-  // Projected path: median move with 25–75% band, smoothed, in price units.
-  const projection=path.map((v,k)=>({time:data[now].timestamp+(k+1)*step,mid:price+median(v)*a,low:price+quantile(v,.25)*a,high:price+quantile(v,.75)*a}));
-  for(let k=1;k<projection.length-1;k++)projection[k].mid=(projection[k-1].mid+projection[k].mid*2+projection[k+1].mid)/4;
-  projection.unshift({time:data[now].timestamp,mid:price,low:price,high:price});
 
   // Scanner statistics.
   let cN=0,cY=0,bu=0,buY=0,bd=0,bdY=0,ru=0,ruY=0,rd=0,rdY=0;
@@ -192,8 +214,8 @@
    if(cur.high!==undefined)plan.why.push('BUY trigger: a candle closes above '+cur.high.toFixed(dp(price))+' ('+scanner.highLabel+').');
    if(cur.low!==undefined)plan.why.push('SELL trigger: a candle closes below '+cur.low.toFixed(dp(price))+' ('+scanner.lowLabel+').');
   }
-  // The single-strategy engine has the final word on BUY/SELL/WAIT.
-  const strategy=strategyEngine(data,{e21,e50,atr,rsi,S},H,opts);
+  // The single-strategy engine has the final word on BUY/SELL/WAIT, and draws the projection.
+  const strategy=strategyEngine(data,{e21,e50,atr,rsi,S},H,opts),projection=strategy.projection?.points||[];
   plan.action=strategy.action;plan.why=[strategy.reason];if(strategy.waitFor)plan.why.push(strategy.waitFor);
   if(strategy.action!=='WAIT'){const isB=strategy.action==='BUY';plan.side=isB?'buy':'sell';plan.stop=strategy.stop;plan.tp1=strategy.target;plan.tp2=isB?price+3*a:price-3*a;plan.rr=TARGET_ATR/STOP_ATR;plan.zone=isB?[price-.25*a,price]:[price,price+.25*a];}
   else if(strategy.side){plan.side=strategy.side;}
@@ -234,7 +256,7 @@
   if(!r.ready){set('sdEmptyText',r.reason);return;}
   const P=r.price,S=r.scanner,plan=r.plan;
   set('sdSymbol',symbol||'Market');set('sdPrice',fmt(P,P));
-  set('sdAsOf','Last closed candle '+new Date(r.asOf).toLocaleString()+' · projection '+r.minutes+' min ('+r.horizon+' candles)');
+  set('sdAsOf','Last closed candle '+new Date(r.asOf).toLocaleString()+' · '+(r.strategy.projection?'projection: '+r.strategy.name+' · '+r.strategy.projection.note:'no projection: no strategy fits this market'));
   // Call banner
   set('sdAction',plan.action);desk.dataset.action=plan.action;
   const st=r.strategy;
@@ -280,7 +302,7 @@
    const add=(price,color,title,style=2)=>{if(Number.isFinite(price))lines.push(candles.createPriceLine({price,color,lineWidth:1,lineStyle:style,axisLabelVisible:true,title}));};
    add(S.high,'#ffb347',S.highLabel,1);add(S.low,'#ffb347',S.lowLabel,1);
    if(plan.action!=='WAIT'){add(plan.entry,'#e8f5ee','Entry',0);add(plan.stop,'#ff5d73','Stop');add(plan.tp1,'#22e584','TP1');add(plan.tp2,'#22e584','TP2');}
-   const key=symbol+'|'+r.step;if(key!==identity){identity=key;const last=t(r.projection.at(-1).time),span=r.step/1000;chart.timeScale().setVisibleRange({from:last-span*(90+r.horizon),to:last+span*2});}
+   const key=symbol+'|'+r.step;if(key!==identity){identity=key;const lp=r.projection.at(-1),last=t(lp?lp.time:r.candles.at(-1).timestamp),span=r.step/1000;chart.timeScale().setVisibleRange({from:last-span*(90+r.horizon),to:last+span*2});}
   }
   maybeAlert(r,symbol);
  }

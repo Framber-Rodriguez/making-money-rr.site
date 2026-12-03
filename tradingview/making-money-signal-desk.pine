@@ -10,7 +10,7 @@
 // Probabilities are how often similar past setups on this chart worked. They are
 // historical frequencies, not guarantees. Uses closed candles only.
 //@version=6
-indicator("Making Money · Signal Desk", "MM Desk", overlay = true, max_bars_back = 5000, max_lines_count = 60, max_labels_count = 40, max_polylines_count = 10)
+indicator("Making Money · Signal Desk v3", "MM Desk v3", overlay = true, max_bars_back = 5000, max_lines_count = 60, max_labels_count = 40, max_polylines_count = 10)
 
 // ───────── Inputs ─────────
 grpS = "Signal"
@@ -111,6 +111,7 @@ score = clamp(0.32 * trend + 0.24 * clamp((e9 - e21) / atr, -1, 1) + 0.16 * clam
 // Projection length: next 30 minutes in candles (3–30), or the user's choice.
 H = projIn > 0 ? projIn : int(clamp(math.round(1800.0 / timeframe.in_seconds()), 3, 30))
 hold = 2 * H
+L = 2 * H
 
 // ───────── One strategy at a time ─────────
 // Market state → strategy: 1 = Pullback (trend), 2 = Breakout (squeeze), 3 = Range (sideways), 0 = none.
@@ -133,6 +134,7 @@ if bar_index >= 130
 hi20 = ta.highest(high, 20)
 lo20 = ta.lowest(low, 20)
 boxHi = hi20[1]
+regAge = ta.barssince(regId != regId[1] or regDir != regDir[1])
 boxLo = lo20[1]
 isBull = close > open
 isBear = close < open
@@ -276,20 +278,6 @@ if barstate.islast
         buyS = gradeScore(buyExp, buyP)
         sellS = gradeScore(sellExp, sellP)
 
-        // 3) Projected path: median move with 25–75% band (in ATR of each setup).
-        mid = array.new_float()
-        bandHi = array.new_float()
-        bandLo = array.new_float()
-        if m > 0
-            for k = 1 to H
-                moves = array.new_float()
-                for j = 0 to m - 1
-                    i = sel.get(j)
-                    moves.push((close[i - k] - close[i]) / atr[i])
-                mid.push(price + moves.median() * a)
-                bandLo.push(price + moves.percentile_linear_interpolation(25) * a)
-                bandHi.push(price + moves.percentile_linear_interpolation(75) * a)
-
         // 4) Scanner statistics over the same history.
         int cN = 0
         int cY = 0
@@ -375,6 +363,63 @@ if barstate.islast
         sigNow = sid == 1 ? sigPB[n0] : sid == 2 ? sigBO[n0] : sid == 3 ? sigRG[n0] : 0
         dirNow = regDir[n0]
 
+        // 7) Projection of the ACTIVE strategy, anchored so it stays fixed:
+        //    a running trade → path from its entry using that strategy's past signals;
+        //    otherwise → path from the start of the current block of H candles in this market state.
+        int tradeOff = -1
+        int tradeSide = 0
+        if sid > 0 and proven
+            for j = n0 to n0 + hold - 1
+                sgj = sid == 1 ? sigPB[j] : sid == 2 ? sigBO[j] : sigRG[j]
+                if sgj != 0
+                    ej = close[j]
+                    aj = atr[j]
+                    slj = ej - sgj * stopAtr * aj
+                    tpj = ej + sgj * tgtAtr * aj
+                    bool doneJ = false
+                    if j > n0
+                        for k = j - 1 to n0
+                            if (sgj == 1 and (low[k] <= slj or high[k] >= tpj)) or (sgj == -1 and (high[k] >= slj or low[k] <= tpj))
+                                doneJ := true
+                                break
+                    if not doneJ
+                        tradeOff := j
+                        tradeSide := sgj
+                    break
+        aOff = tradeOff >= 0 ? tradeOff : n0 + (nz(regAge[n0], 0) % H)
+        pA = close[aOff]
+        aA = atr[aOff]
+        tA = time[aOff]
+        sgA = tradeOff >= 0 ? tradeSide : sid == 1 ? regDir[aOff] : sid == 3 ? ((lastH[aOff] + lastL[aOff]) / 2 >= close[aOff] ? 1 : -1) : 1
+        sIdx = array.new_int()
+        lastS = math.min(maxI, aOff + 1500)
+        if sid > 0 and aOff + L <= lastS
+            if tradeOff >= 0
+                for i = aOff + L to lastS
+                    sgi = sid == 1 ? sigPB[i] : sid == 2 ? sigBO[i] : sigRG[i]
+                    if sgi == tradeSide and sIdx.size() < 300
+                        sIdx.push(i)
+            if sIdx.size() < 5
+                sIdx.clear()
+                for i = aOff + L to lastS
+                    if regId[i] == sid and regDir[i] == regDir[aOff] and sIdx.size() < 300
+                        sIdx.push(i)
+        mid = array.new_float()
+        bandHi = array.new_float()
+        bandLo = array.new_float()
+        if sIdx.size() >= 5
+            for k = 1 to L
+                moves = array.new_float()
+                for j = 0 to sIdx.size() - 1
+                    i = sIdx.get(j)
+                    sgi = tradeOff >= 0 ? tradeSide : sid == 1 ? regDir[i] : sid == 3 ? ((lastH[i] + lastL[i]) / 2 >= close[i] ? 1 : -1) : 1
+                    moves.push(sgi * (close[i - k] - close[i]) / atr[i])
+                q1 = pA + sgA * moves.percentile_linear_interpolation(25) * aA
+                q3 = pA + sgA * moves.percentile_linear_interpolation(75) * aA
+                mid.push(pA + sgA * moves.median() * aA)
+                bandLo.push(math.min(q1, q3))
+                bandHi.push(math.max(q1, q3))
+
         // 6) The call: only the active strategy can trigger, and only when proven.
         action = proven and sigNow != 0 ? (sigNow == 1 ? "BUY" : "SELL") : "WAIT"
         bestBuy = action == "BUY" or (action == "WAIT" and (dirNow == 1 or (dirNow == 0 and buyExp >= sellExp)))
@@ -390,34 +435,34 @@ if barstate.islast
 
         cBuy = color.new(#22e584, 0)
         cSell = color.new(#ff5d73, 0)
-        cPath = bestBuy ? cBuy : cSell
+        cPath = sid == 2 and tradeOff < 0 ? color.new(#7aa7ff, 0) : sgA > 0 ? cBuy : cSell
         xEnd = t0 + H * stepMs
 
         // ───────── Chart drawings ─────────
-        if showPath and mid.size() == H
+        if showPath and mid.size() == L
             ptsM = array.new<chart.point>()
             ptsH = array.new<chart.point>()
             ptsL = array.new<chart.point>()
-            ptsM.push(chart.point.from_time(t0, price))
-            ptsH.push(chart.point.from_time(t0, price))
-            ptsL.push(chart.point.from_time(t0, price))
-            for k = 1 to H
+            ptsM.push(chart.point.from_time(tA, pA))
+            ptsH.push(chart.point.from_time(tA, pA))
+            ptsL.push(chart.point.from_time(tA, pA))
+            for k = 1 to L
                 // light smoothing of the median path
-                float prevV = price
+                float prevV = pA
                 if k > 1
                     prevV := mid.get(k - 2)
                 float nextV = mid.get(k - 1)
-                if k < H
+                if k < L
                     nextV := mid.get(k)
                 v = (prevV + 2 * mid.get(k - 1) + nextV) / 4
-                tk = t0 + k * stepMs
+                tk = tA + k * stepMs
                 ptsM.push(chart.point.from_time(tk, v))
                 ptsH.push(chart.point.from_time(tk, bandHi.get(k - 1)))
                 ptsL.push(chart.point.from_time(tk, bandLo.get(k - 1)))
             pHi := polyline.new(ptsH, xloc = xloc.bar_time, line_color = color.new(#7aa7ff, 40), line_style = line.style_dashed, line_width = 1)
             pLo := polyline.new(ptsL, xloc = xloc.bar_time, line_color = color.new(#7aa7ff, 40), line_style = line.style_dashed, line_width = 1)
             pMid := polyline.new(ptsM, xloc = xloc.bar_time, line_color = cPath, line_style = line.style_dotted, line_width = 3)
-            lbs.push(label.new(xEnd, mid.get(H - 1), "Projected " + fmt(mid.get(H - 1)), xloc = xloc.bar_time, style = label.style_label_left, color = color.new(cPath, 20), textcolor = color.white, size = size.small))
+            lbs.push(label.new(tA + L * stepMs, mid.get(L - 1), stratName(sid) + (tradeOff >= 0 ? " trade path " : " path ") + fmt(mid.get(L - 1)), xloc = xloc.bar_time, style = label.style_label_left, color = color.new(cPath, 20), textcolor = color.white, size = size.small))
 
         if showSwing
             if not na(curH)
@@ -449,7 +494,7 @@ if barstate.islast
             amber = #fbe7c0
             tb := table.new(pos, 2, 30, bgcolor = bgH, border_color = #c9d2d7, border_width = 1, frame_color = #9aa6ae, frame_width = 1)
             row = 0
-            table.cell(tb, 0, row, "MM Signal Desk · " + syminfo.ticker, text_color = #1b252c, bgcolor = #9aa6ae, text_size = ts)
+            table.cell(tb, 0, row, "MM Signal Desk v3 · " + syminfo.ticker, text_color = #1b252c, bgcolor = #9aa6ae, text_size = ts)
             table.merge_cells(tb, 0, row, 1, row)
             row += 1
             callBg = action == "BUY" ? green : action == "SELL" ? red : amber
