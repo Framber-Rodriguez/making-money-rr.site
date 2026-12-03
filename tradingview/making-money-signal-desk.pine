@@ -2,7 +2,10 @@
 // Works on any symbol and timeframe, using the chart's own TradingView data.
 //  - OB scanner: trend, valid swing highs/lows, current LH/LL (HH/HL), state,
 //    continuation rate, trend streak, retest odds and a fire rating
-//  - BUY / SELL / WAIT call with buy and sell probabilities and A–D grades
+//  - ONE strategy at a time, picked from the market state and named on screen:
+//    trend → Pullback · squeeze → Breakout · sideways → Range (counter-trend off)
+//  - BUY / SELL only when that strategy's own record on this chart passes a strict
+//    filter (win rate, average result, number of trades); otherwise WAIT
 //  - Entry, stop and two targets, plus a projected price path with a 25–75% band
 // Probabilities are how often similar past setups on this chart worked. They are
 // historical frequencies, not guarantees. Uses closed candles only.
@@ -16,7 +19,9 @@ projIn   = input.int(0, "Projection candles (0 = next 30 minutes)", minval = 0, 
 lookback = input.int(2500, "History used for statistics (candles)", minval = 300, maxval = 4500, group = grpS)
 stopAtr  = input.float(1.0, "Stop distance (ATR)", minval = 0.2, step = 0.1, group = grpS)
 tgtAtr   = input.float(1.5, "Target distance (ATR)", minval = 0.2, step = 0.1, group = grpS)
-minProb  = input.int(55, "Minimum probability to enter (%)", minval = 50, maxval = 90, group = grpS)
+minWin   = input.int(60, "Safety filter: minimum strategy win rate (%)", minval = 50, maxval = 90, group = grpS)
+minTrades = input.int(12, "Safety filter: minimum past trades", minval = 5, maxval = 100, group = grpS)
+minExpR  = input.float(0.15, "Safety filter: minimum average result (R)", minval = 0.0, step = 0.05, group = grpS)
 grpV = "Display"
 showTable = input.bool(true, "Show scanner table", group = grpV)
 tablePos  = input.string("Top right", "Table position", options = ["Top right", "Top left", "Bottom right", "Bottom left"], group = grpV)
@@ -31,10 +36,8 @@ fmt(float x) => na(x) ? "—" : str.tostring(x, format.mintick)
 pct(float p) => na(p) ? "—" : str.tostring(math.round(p * 100)) + "%"
 lvl(float p) => na(p) ? "" : p >= 0.65 ? " · HIGH" : p >= 0.45 ? " · MEDIUM" : " · LOW"
 rateOf(int yes, int n) => n >= 12 ? (yes + 1.0) / (n + 2.0) : na
-fires(int n) => n >= 3 ? "🔥🔥🔥" : n == 2 ? "🔥🔥" : n == 1 ? "🔥" : "—"
 gradeScore(float expR, float p) => int(clamp(math.round(50 + expR * 80 + (p - 0.5) * 60), 0, 100))
 gradeLetter(int s) => s >= 72 ? "A · Strong" : s >= 60 ? "B · Good" : s >= 48 ? "C · Weak" : "D · Avoid"
-gradeFires(int s) => s >= 72 ? 3 : s >= 60 ? 2 : s >= 48 ? 1 : 0
 rateBg(float p, color g, color a, color r, color n) => na(p) ? n : p >= 0.65 ? g : p >= 0.45 ? a : r
 
 // ───────── Indicators ─────────
@@ -107,6 +110,69 @@ score = clamp(0.32 * trend + 0.24 * clamp((e9 - e21) / atr, -1, 1) + 0.16 * clam
 
 // Projection length: next 30 minutes in candles (3–30), or the user's choice.
 H = projIn > 0 ? projIn : int(clamp(math.round(1800.0 / timeframe.in_seconds()), 3, 30))
+hold = 2 * H
+
+// ───────── One strategy at a time ─────────
+// Market state → strategy: 1 = Pullback (trend), 2 = Breakout (squeeze), 3 = Range (sideways), 0 = none.
+bw = 4 * ta.stdev(close, 20) / ta.sma(close, 20)
+bwRank = ta.percentrank(bw, 120)
+e50Up = e50 > e50[10]
+int regId = 0
+int regDir = 0
+if bar_index >= 130
+    if trend == 1 and e21 > e50 and e50Up
+        regId := 1
+        regDir := 1
+    else if trend == -1 and e21 < e50 and not e50Up and e50 < e50[10]
+        regId := 1
+        regDir := -1
+    else if bwRank <= 20
+        regId := 2
+    else if not na(lastH) and not na(lastL) and lastH - lastL >= 2.5 * atr and close < lastH and close > lastL and math.abs(e21 - e50) < 0.6 * atr
+        regId := 3
+hi20 = ta.highest(high, 20)
+lo20 = ta.lowest(low, 20)
+boxHi = hi20[1]
+boxLo = lo20[1]
+isBull = close > open
+isBear = close < open
+// Entry candle of each strategy: 1 = buy, -1 = sell, 0 = none.
+int sigPB = 0
+if regId == 1 and regDir == 1 and low <= e21 + 0.3 * atr and close > e21 and isBull and rsi >= 38 and rsi <= 70
+    sigPB := 1
+else if regId == 1 and regDir == -1 and high >= e21 - 0.3 * atr and close < e21 and isBear and rsi <= 62 and rsi >= 30
+    sigPB := -1
+int sigBO = 0
+if regId[1] == 2 and close > boxHi and close - open >= 0.4 * atr
+    sigBO := 1
+else if regId[1] == 2 and close < boxLo and open - close >= 0.4 * atr
+    sigBO := -1
+int sigRG = 0
+if regId == 3 and low <= lastL + 0.25 * (lastH - lastL) and isBull and rsi < 45
+    sigRG := 1
+else if regId == 3 and high >= lastH - 0.25 * (lastH - lastL) and isBear and rsi > 55
+    sigRG := -1
+
+stratName(int id) => id == 1 ? "Pullback" : id == 2 ? "Breakout" : id == 3 ? "Range" : "None"
+// R result of a trade opened at the close `i` bars ago (stop stopAtr, target tgtAtr, max `hb` bars).
+tradeR(int i, int side, int hb) =>
+    e = close[i]
+    ai = atr[i]
+    rT = tgtAtr / stopAtr
+    float r = na
+    for k = 1 to hb
+        if na(r)
+            if side == 1
+                if low[i - k] <= e - stopAtr * ai
+                    r := -1.0
+                else if high[i - k] >= e + tgtAtr * ai
+                    r := rT
+            else
+                if high[i - k] >= e + stopAtr * ai
+                    r := -1.0
+                else if low[i - k] <= e - tgtAtr * ai
+                    r := rT
+    na(r) ? clamp(side * (close[i - hb] - e) / (stopAtr * ai), -1, rT) : r
 
 // ───────── Drawing state ─────────
 var polyline pMid = na
@@ -281,24 +347,41 @@ if barstate.islast
         rbdP = rateOf(bdY, bd)
         rdP = rateOf(rdY, rd)
 
-        // 5) The call and the trade plan.
-        bestBuy = buyExp >= sellExp
-        bestP = bestBuy ? buyP : sellP
-        bestS = bestBuy ? buyS : sellS
-        bestExp = bestBuy ? buyExp : sellExp
-        aligned = bestBuy ? tNow != -1 : tNow != 1
-        enter = bestS >= 60 and bestP * 100 >= minProb and bestExp > 0 and aligned and m >= 30
-        action = enter ? (bestBuy ? "BUY" : "SELL") : "WAIT"
-        swingStop = bestBuy ? curL : curH
-        dist = math.abs(price - swingStop)
-        structStop = not na(swingStop) and dist <= 2.2 * a and dist >= 0.5 * a
-        stop = structStop ? (bestBuy ? swingStop - 0.1 * a : swingStop + 0.1 * a) : (bestBuy ? price - stopAtr * a : price + stopAtr * a)
-        risk = math.abs(price - stop)
-        tp1 = bestBuy ? price + 1.5 * risk : price - 1.5 * risk
-        tp2 = bestBuy ? price + 3 * risk : price - 3 * risk
-        nextLevel = bestBuy ? curH : curL
-        if not na(nextLevel) and (bestBuy ? nextLevel > tp1 : nextLevel < tp1)
-            tp2 := bestBuy ? math.min(tp2, nextLevel) : math.max(tp2, nextLevel)
+        // 5) Track record of each strategy on this chart (oldest → newest, one trade per H candles).
+        trN = array.new_int(4, 0)
+        trW = array.new_int(4, 0)
+        trR = array.new_float(4, 0.0)
+        lastAt = array.new_int(4, 1000000)
+        recentArr = array.new_string()
+        sid = regId[n0]
+        for i = maxI to n0 + hold + 1
+            for id = 1 to 3
+                sg = id == 1 ? sigPB[i] : id == 2 ? sigBO[i] : sigRG[i]
+                if sg != 0 and lastAt.get(id) - i >= H
+                    lastAt.set(id, i)
+                    rr = tradeR(i, sg, hold)
+                    trN.set(id, trN.get(id) + 1)
+                    trW.set(id, trW.get(id) + (rr > 0 ? 1 : 0))
+                    trR.set(id, trR.get(id) + rr)
+                    if id == sid
+                        recentArr.push(rr > 0 ? "●" : "○")
+                        if recentArr.size() > 10
+                            recentArr.shift()
+        sN = sid > 0 ? trN.get(sid) : 0
+        sW = sid > 0 ? trW.get(sid) : 0
+        sWin = sN > 0 ? sW * 1.0 / sN : na
+        sExp = sN > 0 ? trR.get(sid) / sN : na
+        proven = sid > 0 and sN >= minTrades and sWin * 100 >= minWin and sExp >= minExpR
+        sigNow = sid == 1 ? sigPB[n0] : sid == 2 ? sigBO[n0] : sid == 3 ? sigRG[n0] : 0
+        dirNow = regDir[n0]
+
+        // 6) The call: only the active strategy can trigger, and only when proven.
+        action = proven and sigNow != 0 ? (sigNow == 1 ? "BUY" : "SELL") : "WAIT"
+        bestBuy = action == "BUY" or (action == "WAIT" and (dirNow == 1 or (dirNow == 0 and buyExp >= sellExp)))
+        stop = bestBuy ? price - stopAtr * a : price + stopAtr * a
+        tp1 = bestBuy ? price + tgtAtr * a : price - tgtAtr * a
+        tp2 = bestBuy ? price + 2 * tgtAtr * a : price - 2 * tgtAtr * a
+        why = sid == 0 ? "Market unclear · no strategy fits" : sN < minTrades ? "Only " + str.tostring(sN) + " past signals · not proven" : not proven ? "Record below safety filter" : sigNow == 0 ? "Proven · waiting for entry candle" : "Proven · entry candle closed"
 
         hLab = tNow == -1 ? "LH" : tNow == 1 ? "HH" : "Swing high"
         lLab = tNow == -1 ? "LL" : tNow == 1 ? "HL" : "Swing low"
@@ -364,14 +447,26 @@ if barstate.islast
             green = #c9f3dc
             red = #f7c9cf
             amber = #fbe7c0
-            tb := table.new(pos, 2, 24, bgcolor = bgH, border_color = #c9d2d7, border_width = 1, frame_color = #9aa6ae, frame_width = 1)
+            tb := table.new(pos, 2, 30, bgcolor = bgH, border_color = #c9d2d7, border_width = 1, frame_color = #9aa6ae, frame_width = 1)
             row = 0
             table.cell(tb, 0, row, "MM Signal Desk · " + syminfo.ticker, text_color = #1b252c, bgcolor = #9aa6ae, text_size = ts)
             table.merge_cells(tb, 0, row, 1, row)
             row += 1
             callBg = action == "BUY" ? green : action == "SELL" ? red : amber
             table.cell(tb, 0, row, "SIGNAL NOW", text_color = ink, bgcolor = bgH, text_size = ts, text_halign = text.align_left)
-            table.cell(tb, 1, row, action == "WAIT" ? "WAIT" : action + " · " + (bestBuy ? gradeLetter(buyS) : gradeLetter(sellS)), text_color = ink, bgcolor = callBg, text_size = ts)
+            table.cell(tb, 1, row, action, text_color = ink, bgcolor = callBg, text_size = ts)
+            row += 1
+            table.cell(tb, 0, row, "STRATEGY IN USE", text_color = ink, bgcolor = bgH, text_size = ts, text_halign = text.align_left)
+            table.cell(tb, 1, row, stratName(sid) + (sid == 1 ? (dirNow == 1 ? " · trend up" : " · trend down") : sid == 2 ? " · squeeze" : sid == 3 ? " · sideways" : ""), text_color = ink, bgcolor = sid > 0 ? amber : bgL, text_size = ts)
+            row += 1
+            table.cell(tb, 0, row, "ITS RECORD HERE", text_color = ink, bgcolor = bgH, text_size = ts, text_halign = text.align_left)
+            table.cell(tb, 1, row, sN == 0 ? "No past signals" : str.tostring(sW) + " won · " + str.tostring(sN - sW) + " lost · " + pct(sWin) + " · " + str.tostring(sExp, "#.##") + " R", text_color = ink, bgcolor = proven ? green : sN >= minTrades ? red : bgL, text_size = ts)
+            row += 1
+            table.cell(tb, 0, row, "LAST 10 (● win ○ loss)", text_color = ink, bgcolor = bgH, text_size = ts, text_halign = text.align_left)
+            table.cell(tb, 1, row, recentArr.size() == 0 ? "—" : array.join(recentArr, ""), text_color = ink, bgcolor = bgL, text_size = ts)
+            row += 1
+            table.cell(tb, 0, row, "SAFETY FILTER", text_color = ink, bgcolor = bgH, text_size = ts, text_halign = text.align_left)
+            table.cell(tb, 1, row, why, text_color = ink, bgcolor = proven ? green : red, text_size = ts)
             row += 1
             trendTxt = tNow == -1 ? "▼ Bearish trend" : tNow == 1 ? "▲ Bullish trend" : "◆ Range"
             trendBg = tNow == -1 ? red : tNow == 1 ? green : bgL
@@ -400,11 +495,11 @@ if barstate.islast
             table.cell(tb, 0, row, "REACH SWING LOW", text_color = ink, bgcolor = bgH, text_size = ts, text_halign = text.align_left)
             table.cell(tb, 1, row, na(rdP) ? "Few samples" : pct(rdP) + lvl(rdP), text_color = ink, bgcolor = rateBg(rdP, green, amber, red, bgL), text_size = ts)
             row += 1
-            table.cell(tb, 0, row, "▲ BUY", text_color = ink, bgcolor = bgH, text_size = ts, text_halign = text.align_left)
-            table.cell(tb, 1, row, pct(buyP) + " · " + gradeLetter(buyS) + " " + fires(gradeFires(buyS)), text_color = ink, bgcolor = buyS >= 60 ? green : bgL, text_size = ts)
+            table.cell(tb, 0, row, "▲ BUY ODDS (info)", text_color = ink, bgcolor = bgH, text_size = ts, text_halign = text.align_left)
+            table.cell(tb, 1, row, pct(buyP) + " · " + gradeLetter(buyS), text_color = ink, bgcolor = bgL, text_size = ts)
             row += 1
-            table.cell(tb, 0, row, "▼ SELL", text_color = ink, bgcolor = bgH, text_size = ts, text_halign = text.align_left)
-            table.cell(tb, 1, row, pct(sellP) + " · " + gradeLetter(sellS) + " " + fires(gradeFires(sellS)), text_color = ink, bgcolor = sellS >= 60 ? red : bgL, text_size = ts)
+            table.cell(tb, 0, row, "▼ SELL ODDS (info)", text_color = ink, bgcolor = bgH, text_size = ts, text_halign = text.align_left)
+            table.cell(tb, 1, row, pct(sellP) + " · " + gradeLetter(sellS), text_color = ink, bgcolor = bgL, text_size = ts)
             row += 1
             table.cell(tb, 0, row, "PLAN WIN RATE B / S", text_color = ink, bgcolor = bgH, text_size = ts, text_halign = text.align_left)
             table.cell(tb, 1, row, pct(buyWin) + " / " + pct(sellWin), text_color = ink, bgcolor = bgL, text_size = ts)
@@ -417,20 +512,18 @@ if barstate.islast
                 table.cell(tb, 1, row, fmt(tp1) + " · " + fmt(tp2), text_color = ink, bgcolor = green, text_size = ts)
                 row += 1
             else
-                table.cell(tb, 0, row, "BUY TRIGGER", text_color = ink, bgcolor = bgH, text_size = ts, text_halign = text.align_left)
-                table.cell(tb, 1, row, "Close above " + fmt(curH), text_color = ink, bgcolor = bgL, text_size = ts)
-                row += 1
-                table.cell(tb, 0, row, "SELL TRIGGER", text_color = ink, bgcolor = bgH, text_size = ts, text_halign = text.align_left)
-                table.cell(tb, 1, row, "Close below " + fmt(curL), text_color = ink, bgcolor = bgL, text_size = ts)
+                waitTxt = sid == 1 ? (dirNow == 1 ? "Green close above 21 EMA ≈ " : "Red close below 21 EMA ≈ ") + fmt(e21[n0]) : sid == 2 ? "Strong close > " + fmt(hi20[n0]) + " or < " + fmt(lo20[n0]) : sid == 3 ? "Rejection near " + fmt(curL) + " or " + fmt(curH) : "Wait for a clear market"
+                table.cell(tb, 0, row, "WAIT FOR", text_color = ink, bgcolor = bgH, text_size = ts, text_halign = text.align_left)
+                table.cell(tb, 1, row, waitTxt, text_color = ink, bgcolor = bgL, text_size = ts)
                 row += 1
             table.cell(tb, 0, row, "RATING", text_color = ink, bgcolor = bgH, text_size = ts, text_halign = text.align_left)
-            table.cell(tb, 1, row, fires(math.max(gradeFires(buyS), gradeFires(sellS))), text_color = ink, bgcolor = amber, text_size = ts)
+            table.cell(tb, 1, row, action != "WAIT" ? "🔥🔥🔥" : proven ? "🔥" : "—", text_color = ink, bgcolor = amber, text_size = ts)
             row += 1
-            table.cell(tb, 0, row, str.tostring(m) + " similar setups · next " + str.tostring(H) + " candles · not a guarantee", text_color = #4a5963, bgcolor = bgH, text_size = size.tiny)
+            table.cell(tb, 0, row, stratName(sid) + " record: " + str.tostring(sN) + " trades · stop " + str.tostring(stopAtr) + " / target " + str.tostring(tgtAtr) + " ATR · no strategy is 80% certain", text_color = #4a5963, bgcolor = bgH, text_size = size.tiny)
             table.merge_cells(tb, 0, row, 1, row)
 
         // ───────── Alert (create one alert with "Any alert() function call") ─────────
         if barstate.isconfirmed
             if action != "WAIT" and action != lastAlert
-                alert("MM Desk · " + action + " " + syminfo.ticker + " (" + timeframe.period + ") · entry " + fmt(price) + " · stop " + fmt(stop) + " · TP1 " + fmt(tp1) + " · TP2 " + fmt(tp2) + " · " + pct(bestP) + " " + gradeLetter(bestS), alert.freq_once_per_bar_close)
+                alert("MM Desk · " + action + " " + syminfo.ticker + " (" + timeframe.period + ") · entry " + fmt(price) + " · stop " + fmt(stop) + " · TP1 " + fmt(tp1) + " · TP2 " + fmt(tp2) + " · " + stratName(sid) + " won " + pct(sWin) + " of " + str.tostring(sN), alert.freq_once_per_bar_close)
             lastAlert := action

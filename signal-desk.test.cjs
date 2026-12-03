@@ -5,3 +5,15 @@ test('produces a complete call with consistent probabilities and path',()=>{cons
 test('a steady downtrend reads bearish and favors selling',()=>{const r=desk.analyze(series(700,-1.2));assert.equal(r.scanner.trend,'Bearish');assert.ok(r.sell.probability>r.buy.probability);assert.notEqual(r.plan.action,'BUY');if(r.plan.action==='SELL'){assert.ok(r.plan.stop>r.price);assert.ok(r.plan.tp1<r.price);}});
 test('a steady uptrend favors buying with stop below entry',()=>{const r=desk.analyze(series(700,1.2));assert.ok(r.buy.probability>r.sell.probability);assert.notEqual(r.plan.action,'SELL');if(r.plan.action==='BUY'){assert.ok(r.plan.stop<r.price&&r.plan.tp1>r.price&&r.plan.tp2>=r.plan.tp1);}});
 test('structure has no look-ahead: earlier states do not change when future candles arrive',()=>{const d=series(300,0),a=desk.structure(d.slice(0,200)).states,b=desk.structure(d).states.slice(0,200);assert.deepEqual(a,b);});
+test('one strategy at a time: a BUY/SELL only fires when that strategy is proven',()=>{
+ for(const drift of [-1.2,0,1.2]){const r=desk.analyze(series(700,drift)),st=r.strategy;
+  assert.ok(st.id===null||['pullback','breakout','range'].includes(st.id));
+  assert.equal(r.plan.action,st.action);
+  if(st.action!=='WAIT'){assert.ok(st.proven&&st.record.trades>=12&&st.record.winRate>=.6&&st.record.expectancy>0);}
+  for(const v of Object.values(st.records))assert.equal(v.wins+v.losses,v.trades);
+  assert.ok(!desk.STRATEGIES.counter.id);assert.equal(desk.STRATEGIES.counter.off,true);}
+});
+test('strategy record has no look-ahead: adding future candles does not change past trades',()=>{
+ const d=series(700,1.2),a=desk.analyze(d.slice(0,600)).strategy.records.pullback,b=desk.analyze(d).strategy.records.pullback;
+ const old=new Set(a.recent.map(t=>t.time+':'+t.r));const shared=b.recent.filter(t=>t.time<=a.recent.at(-1)?.time);for(const t of shared)if(t.time>=(a.recent[0]?.time??0))assert.ok(old.has(t.time+':'+t.r));
+});

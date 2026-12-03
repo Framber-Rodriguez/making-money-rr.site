@@ -58,6 +58,76 @@
 
  function grade(expR,p){const s=clamp(Math.round(50+expR*80+(p-.5)*60),0,100);return s>=72?{score:s,letter:'A',label:'Strong',fires:3}:s>=60?{score:s,letter:'B',label:'Good',fires:2}:s>=48?{score:s,letter:'C',label:'Weak',fires:1}:{score:s,letter:'D',label:'Avoid',fires:0};}
 
+
+ /* ---------- One strategy at a time ----------
+  * 1. Read the market state (regime) at the last closed candle.
+  * 2. Pick the ONE strategy built for that state:
+  *      trend → Pullback · tight squeeze → Breakout · sideways box → Range.
+  *    Counter-trend is known but switched off (lowest win rate, not for beginners).
+  * 3. Replay that exact rule on this market's history (fixed rules, nothing fitted)
+  *    and only allow a BUY/SELL when its measured record passes a strict filter.
+  * Every trade uses the same plan that is shown: stop 1 ATR, target 1.5 ATR. */
+ const STRATEGIES={
+  pullback:{name:'Pullback',regime:'Trend',how:'Trade with the trend: buy a dip to the 21 EMA in an uptrend, sell a bounce to it in a downtrend.'},
+  breakout:{name:'Breakout',regime:'Squeeze',how:'After a quiet, tight market, enter when a strong candle closes outside the 20-candle box.'},
+  range:{name:'Range',regime:'Sideways',how:'In a sideways box, buy a rejection at the bottom and sell a rejection at the top.'},
+  counter:{name:'Counter-trend',regime:'Exhaustion',how:'Fade an overstretched move. Switched off: lowest win rate, not suitable for beginners.',off:true}
+ };
+ const STOP_ATR=1,TARGET_ATR=1.5,MIN_TRADES=12;
+ function strategyEngine(data,ind,H,opts={}){
+  const {e21,e50,atr,rsi,S}=ind,n=data.length,minWin=opts.minWin??.6,minExp=opts.minExp??.15,hold=2*H;
+  const bw=new Array(n).fill(null);
+  for(let i=19;i<n;i++){let m=0,v=0;for(let k=i-19;k<=i;k++)m+=data[k].close;m/=20;for(let k=i-19;k<=i;k++)v+=(data[k].close-m)**2;bw[i]=4*Math.sqrt(v/20)/(m||1);}
+  const boxHi=i=>{let h=-Infinity;for(let k=i-20;k<i;k++)h=Math.max(h,data[k].high);return h;},boxLo=i=>{let l=Infinity;for(let k=i-20;k<i;k++)l=Math.min(l,data[k].low);return l;};
+  function regime(i){
+   if(i<130)return null;const s=S[i];
+   if(s.trend==='Bullish'&&e21[i]>e50[i]&&e50[i]>e50[i-10])return {id:'pullback',dir:1};
+   if(s.trend==='Bearish'&&e21[i]<e50[i]&&e50[i]<e50[i-10])return {id:'pullback',dir:-1};
+   let below=0;for(let k=i-120;k<i;k++)if(bw[k]!==null&&bw[k]<bw[i])below++;
+   if(below/120<=.2)return {id:'breakout',dir:0};
+   if(s.high!==undefined&&s.low!==undefined&&s.high-s.low>=2.5*atr[i]&&data[i].close<s.high&&data[i].close>s.low&&Math.abs(e21[i]-e50[i])<.6*atr[i])return {id:'range',dir:0};
+   return null;
+  }
+  const reg=data.map((_,i)=>regime(i));
+  // Does strategy `id` fire at candle i? Returns 'buy' | 'sell' | null.
+  function fires(id,i){
+   const r=data[i],a=atr[i],g=reg[i],bull=r.close>r.open,bear=r.close<r.open;
+   if(id==='pullback'){if(!g||g.id!=='pullback')return null;
+    if(g.dir>0&&r.low<=e21[i]+.3*a&&r.close>e21[i]&&bull&&rsi[i]>=38&&rsi[i]<=70)return 'buy';
+    if(g.dir<0&&r.high>=e21[i]-.3*a&&r.close<e21[i]&&bear&&rsi[i]<=62&&rsi[i]>=30)return 'sell';return null;}
+   if(id==='breakout'){const p=reg[i-1];if(!p||p.id!=='breakout')return null;
+    if(r.close>boxHi(i)&&r.close-r.open>=.4*a)return 'buy';if(r.close<boxLo(i)&&r.open-r.close>=.4*a)return 'sell';return null;}
+   if(id==='range'){if(!g||g.id!=='range')return null;const s=S[i],w=s.high-s.low;
+    if(r.low<=s.low+.25*w&&bull&&rsi[i]<45)return 'buy';if(r.high>=s.high-.25*w&&bear&&rsi[i]>55)return 'sell';return null;}
+   return null;
+  }
+  function record(id){
+   const trades=[];let last=-Infinity;
+   for(let i=130;i+hold<n;i++){const side=fires(id,i);if(!side||i-last<H)continue;last=i;trades.push({time:data[i].timestamp,side,r:simulate(data,i,side,atr[i],hold,STOP_ATR,TARGET_ATR)});}
+   const wins=trades.filter(t=>t.r>0).length,t=trades.length,exp=t?trades.reduce((s,x)=>s+x.r,0)/t:0;
+   return {trades:t,wins,losses:t-wins,winRate:t?wins/t:null,expectancy:exp,recent:trades.slice(-10)};
+  }
+  const now=n-1,g=reg[now],records={};
+  for(const id of ['pullback','breakout','range'])records[id]=record(id);
+  const id=g?.id||null,rec=id?records[id]:null,side=id?fires(id,now):null;
+  const proven=!!rec&&rec.trades>=MIN_TRADES&&rec.winRate>=minWin&&rec.expectancy>=minExp;
+  let action='WAIT',reason;
+  if(!id)reason='Market state is unclear (no clean trend, squeeze or range). No strategy applies, so no trade.';
+  else if(!rec.trades||rec.trades<MIN_TRADES)reason=STRATEGIES[id].name+' has only '+rec.trades+' past signals on this chart. Not enough proof yet, so no trade.';
+  else if(!proven)reason=STRATEGIES[id].name+' won '+Math.round(rec.winRate*100)+'% here (avg '+(rec.expectancy>=0?'+':'')+rec.expectancy.toFixed(2)+' R). Below the safety filter, so no trade.';
+  else if(!side)reason=STRATEGIES[id].name+' is proven here. Waiting for its entry candle.';
+  else{action=side==='buy'?'BUY':'SELL';reason=STRATEGIES[id].name+' entry: won '+rec.wins+' of its last '+rec.trades+' signals on this chart.';}
+  const a=atr[now],price=data[now].close,s=S[now];let waitFor='';
+  if(action==='WAIT'&&id&&proven){
+   if(id==='pullback')waitFor=g.dir>0?'Buy when price dips to about '+e21[now].toFixed(dp(price))+' (21 EMA) and a green candle closes above it.':'Sell when price bounces to about '+e21[now].toFixed(dp(price))+' (21 EMA) and a red candle closes below it.';
+   if(id==='breakout')waitFor='Buy on a strong close above '+boxHi(n).toFixed(dp(price))+' or sell on a strong close below '+boxLo(n).toFixed(dp(price))+'.';
+   if(id==='range')waitFor='Buy a green rejection near '+s.low.toFixed(dp(price))+' or sell a red rejection near '+s.high.toFixed(dp(price))+'.';
+  }
+  return {id,name:id?STRATEGIES[id].name:'None',regime:id?STRATEGIES[id].regime+(g.dir>0?' up':g.dir<0?' down':''):'Unclear',how:id?STRATEGIES[id].how:'',
+   record:rec,records,proven,action,side:side||(g?.dir>0?'buy':g?.dir<0?'sell':null),reason,waitFor,minWin,
+   stop:action==='BUY'?price-STOP_ATR*a:action==='SELL'?price+STOP_ATR*a:null,target:action==='BUY'?price+TARGET_ATR*a:action==='SELL'?price-TARGET_ATR*a:null};
+ }
+
  function analyze(input,opts={}){
   const data=(input||[]).filter(r=>[r.open,r.high,r.low,r.close,r.timestamp].every(Number.isFinite)).slice(-6000);
   if(data.length<80)return {ready:false,reason:'Need at least 80 closed candles to scan. '+data.length+' loaded.'};
@@ -115,12 +185,17 @@
    if(cur.high!==undefined)plan.why.push('BUY trigger: a candle closes above '+cur.high.toFixed(dp(price))+' ('+scanner.highLabel+').');
    if(cur.low!==undefined)plan.why.push('SELL trigger: a candle closes below '+cur.low.toFixed(dp(price))+' ('+scanner.lowLabel+').');
   }
-  return {ready:true,asOf:data[now].timestamp,step,horizon:H,minutes:Math.round(H*step/60000),price,atr:a,score:sNow,rsi:rsi[now],samples:m,buy,sell,plan,scanner,projection,
-   overall:{fires:Math.max(buy.fires,sell.fires)},candles:data};
+  // The single-strategy engine has the final word on BUY/SELL/WAIT.
+  const strategy=strategyEngine(data,{e21,e50,atr,rsi,S},H,opts);
+  plan.action=strategy.action;plan.why=[strategy.reason];if(strategy.waitFor)plan.why.push(strategy.waitFor);
+  if(strategy.action!=='WAIT'){const isB=strategy.action==='BUY';plan.side=isB?'buy':'sell';plan.stop=strategy.stop;plan.tp1=strategy.target;plan.tp2=isB?price+3*a:price-3*a;plan.rr=TARGET_ATR/STOP_ATR;plan.zone=isB?[price-.25*a,price]:[price,price+.25*a];}
+  else if(strategy.side){plan.side=strategy.side;}
+  return {ready:true,strategy,asOf:data[now].timestamp,step,horizon:H,minutes:Math.round(H*step/60000),price,atr:a,score:sNow,rsi:rsi[now],samples:m,buy,sell,plan,scanner,projection,
+   overall:{fires:strategy.action!=='WAIT'?3:strategy.proven?1:0},candles:data};
  }
  function dp(p){return p>=1000?2:p>=10?3:p>=1?4:6;}
 
- const api={analyze,structure,ema,atrSeries,rsiSeries,simulate,dp,level};
+ const api={analyze,strategyEngine,STRATEGIES,structure,ema,atrSeries,rsiSeries,simulate,dp,level};
  if(typeof module!=='undefined')module.exports=api;
  if(typeof window==='undefined'||typeof document==='undefined')return;
  window.MMSignalDesk=api;
@@ -155,10 +230,19 @@
   set('sdAsOf','Last closed candle '+new Date(r.asOf).toLocaleString()+' · projection '+r.minutes+' min ('+r.horizon+' candles)');
   // Call banner
   set('sdAction',plan.action);desk.dataset.action=plan.action;
-  set('sdActionSub',plan.action==='WAIT'?'No confirmed edge right now — wait for a trigger':plan.action==='BUY'?'Enter long now · '+r.buy.letter+' setup':'Enter short now · '+r.sell.letter+' setup');
+  const st=r.strategy;
+  set('sdActionSub',plan.action==='WAIT'?'Strategy: '+st.name+' · no trade until it is proven and triggers':'Strategy: '+st.name+' · '+(plan.action==='BUY'?'enter long now':'enter short now'));
+  set('stName',st.name);set('stRegime','Market state: '+st.regime);set('stHow',st.how||'No strategy fits this market right now. Waiting is a position too.');
+  const rec=st.record;
+  set('stRecord',rec&&rec.trades?rec.wins+' won · '+rec.losses+' lost':'No past signals');
+  set('stWin',rec&&rec.winRate!==null?Math.round(rec.winRate*100)+'%'+(rec.trades<12?' (too few)':''):'—');tone('stWin',rec&&rec.winRate!==null?(rec.winRate>=st.minWin?'hi':rec.winRate>=.45?'mid':'lo'):null);
+  set('stExp',rec&&rec.trades?(rec.expectancy>=0?'+':'')+rec.expectancy.toFixed(2)+' R':'—');
+  set('stFilter',st.proven?'✅ Passed':'⛔ Not passed');tone('stFilter',st.proven?'hi':'lo');
+  const dots=$('stRecent');if(dots){dots.replaceChildren(...(rec?.recent||[]).map(t=>{const b=document.createElement('i');b.className=t.r>0?'win':'loss';b.title=t.side.toUpperCase()+' '+new Date(t.time).toLocaleString()+' · '+(t.r>0?'won':'lost')+' '+t.r.toFixed(2)+' R';return b;}));}
+  for(const k of ['pullback','breakout','range','counter']){const li=$('st_'+k);if(!li)continue;li.classList.toggle('active',st.id===k);const v=st.records[k];const tag=li.querySelector('small');if(tag)tag.textContent=k==='counter'?'off for safety':!v||!v.trades?'no signals yet':v.trades<12?v.wins+' of '+v.trades+' · too few':Math.round(v.winRate*100)+'% of '+v.trades;}
   // Buy/Sell cards
-  for(const k of ['buy','sell']){const s=r[k];
-   set('sd'+k+'Prob',pctTxt(s.probability));set('sd'+k+'Grade',s.letter+' · '+s.label);set('sd'+k+'Fires',fires(s.fires));
+  for(const k of ['buy','sell']){const s=r[k],live=plan.action===k.toUpperCase();
+   set('sd'+k+'Prob',pctTxt(s.probability));set('sd'+k+'Grade',live?s.letter+' · '+s.label:'Info only · no trade');set('sd'+k+'Fires',live?fires(s.fires):'—');
    set('sd'+k+'Win',pctTxt(s.winRate));set('sd'+k+'Exp',(s.expectancy>=0?'+':'')+s.expectancy.toFixed(2)+' R');
    const bar=$('sd'+k+'Bar');if(bar)bar.style.width=Math.round(s.probability*100)+'%';
    const card=$('sd'+k+'Card');if(card)card.dataset.grade=s.letter;
