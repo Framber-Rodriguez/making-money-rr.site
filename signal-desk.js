@@ -269,7 +269,7 @@
   set('stFilter',st.paused?'⏸ Paused by live results':st.proven?'✅ Passed':'⛔ Not passed');tone('stFilter',st.proven?'hi':'lo');
   const dots=$('stRecent');if(dots){dots.replaceChildren(...(rec?.recent||[]).map(t=>{const b=document.createElement('i');b.className=t.r>0?'win':'loss';b.title=t.side.toUpperCase()+' '+new Date(t.time).toLocaleString()+' · '+(t.r>0?'won':'lost')+' '+t.r.toFixed(2)+' R';return b;}));}
   const lj=journalData?.stats,lv=st.id&&lj?lj[st.id]:null;
-  set('stLive',!lj?'Sign in to see the live record':!lv||!lv.trades?'No closed live signals yet'+(lv?.open?' · '+lv.open+' open':''):lv.wins+' won · '+lv.losses+' lost · '+Math.round(lv.winRate*100)+'% · '+(lv.expectancy>=0?'+':'')+lv.expectancy.toFixed(2)+' R'+(lv.open?' · '+lv.open+' open':''));
+  set('stLive',!lj?(journalError?'Live record not available yet':'Sign in to see the live record'):!lv||!lv.trades?'No closed live signals yet'+(lv?.open?' · '+lv.open+' open':''):lv.wins+' won · '+lv.losses+' lost · '+Math.round(lv.winRate*100)+'% · '+(lv.expectancy>=0?'+':'')+lv.expectancy.toFixed(2)+' R'+(lv.open?' · '+lv.open+' open':''));
   tone('stLive',lv&&lv.trades?(lv.expectancy>0?'hi':'lo'):null);
   const la=lj?.all;set('stLiveAll',la&&la.trades?la.wins+' won · '+la.losses+' lost · '+Math.round(la.winRate*100)+'%':'—');
   const ld=$('stLiveRecent');if(ld){ld.replaceChildren(...(journalData?.recent||[]).slice(0,10).map(t=>{const b=document.createElement('i');b.className=t.status==='open'?'open':t.status==='win'?'win':'loss';b.title=STRATEGIES[t.strategy].name+' '+t.side.toUpperCase()+' '+new Date(t.candle_at).toLocaleString()+' · '+t.status;return b;}));}
@@ -314,11 +314,11 @@
  function label(){const sel=$('pair');return sel?.selectedOptions?.[0]?.textContent||sel?.value||'Market';}
  /* Live journal: every real BUY/SELL is sent to the server, which re-checks it on
   * Kraken data and grades it later. The record comes back here and feeds the pause rule. */
- let journalData=null,journalKey='',journalAt=0,lastRows=null,lastDetail=null;const posted=new Set();
+ let journalError=false,journalData=null,journalKey='',journalAt=0,lastRows=null,lastDetail=null;const posted=new Set();
  const liveFrom=j=>j?.rolling||null;
  async function refreshJournal(d,force){const key=d.symbol+'|'+d.minutes;if(!window.MMCall||!window.MMAuthHeaders?.().Authorization)return;
   if(!force&&key===journalKey&&Date.now()-journalAt<30000)return;journalKey=key;journalAt=Date.now();
-  try{const j=await window.MMCall('journal',{symbol:d.symbol,minutes:d.minutes},'GET');if(journalKey!==key)return;journalData=j;if(lastRows)run(lastRows,lastDetail);}catch{}}
+  try{const j=await window.MMCall('journal',{symbol:d.symbol,minutes:d.minutes},'GET');if(journalKey!==key)return;journalData=j;journalError=false;}catch{journalError=true;}if(lastRows)run(lastRows,lastDetail);}
  function postSignal(r,d){const st=r.strategy;if(!st||st.rawAction==='WAIT'||!window.MMCall||!window.MMAuthHeaders?.().Authorization)return;
   const k=d.symbol+'|'+d.minutes+'|'+st.id+'|'+r.asOf;if(posted.has(k))return;posted.add(k);
   window.MMCall('journal-signal',{symbol:d.symbol,minutes:d.minutes,strategy:st.id,side:st.rawAction.toLowerCase(),candleAt:r.asOf}).then(()=>refreshJournal(d,true)).catch(()=>{});}
