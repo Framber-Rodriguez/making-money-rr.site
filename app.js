@@ -52,13 +52,13 @@
  function tvList(title,rows,empty){const box=document.createElement('div');const h=document.createElement('h4');h.textContent=title+' ('+rows.length+')';box.append(h);
   if(!rows.length){const p=document.createElement('p');p.className='small';p.textContent=empty;box.append(p);return box;}
   const ul=document.createElement('ul');ul.className='tvNames';for(const r of rows){const li=document.createElement('li');li.textContent=r.username+' · '+r.status+(r.trialEnds?' · trial ends '+new Date(r.trialEnds).toLocaleDateString():'');ul.append(li);}box.append(ul);return box;}
- async function ownerTvList(){try{const r=await window.MMCall('tradingview-members',null,'GET');$('tvLists').replaceChildren(tvList('Add / keep',r.grant,'Nobody yet.'),tvList('Waiting for Monday',r.scheduled,'None.'),tvList('Remove',r.remove,'Nobody to remove.'));}catch(e){$('tvLists').textContent=e.message;}}
+ async function ownerTvList(){try{const r=await window.MMCall('tradingview-members',null,'GET');$('tvLists').replaceChildren(tvList('Paid · add / keep',r.grant,'Nobody yet.'),tvList('On free trial · not yet',r.scheduled,'None.'),tvList('Remove',r.remove,'Nobody to remove.'));}catch(e){$('tvLists').textContent=e.message;}}
  async function openTv(){const d=$('tvDialog');if(!d.open)d.showModal();$('appMenu').open=false;tvMsg('');
   const acct=window.MMAccount||{},owner=acct.role==='owner';$('tvOwner').hidden=!owner;$('tvForm').hidden=owner;
   if(!window.MMAuth?.hasSession?.()){tvMsg('Sign in and start your membership to get access.');return;}
   if(owner){tvMsg('You are the owner: you always have access. The member list is below.');ownerTvList();return;}
   $('tvUsername').value=acct.tradingview||'';
-  if(acct.tradingview)tvMsg(window.MMAuth.signedIn()?'Saved: '+acct.tradingview+'. The owner adds you to the indicator; you will get a TradingView notification.':'Saved: '+acct.tradingview+'. Access starts when your membership is active (your trial starts Monday).');}
+  if(acct.tradingview)tvMsg(acct.access?.status==='subscribed'?'Saved: '+acct.tradingview+'. The owner adds you to the indicator; you will get a TradingView notification.':'Saved: '+acct.tradingview+'. You get the indicator after your first US$500 payment (not during the free trial).');}
 
  /* Watchlist */
  let watch=[];
@@ -84,7 +84,7 @@
   for(const b of document.querySelectorAll('[data-open-tv]'))b.addEventListener('click',openTv);
   $('closeTv').onclick=()=>$('tvDialog').close();
   $('tvForm').onsubmit=async e=>{e.preventDefault();if(!window.MMCall||!window.MMAuth?.hasSession?.()){tvMsg('Sign in first.');return;}$('tvSave').disabled=true;
-   try{const r=await window.MMCall('tradingview',{username:$('tvUsername').value});if(window.MMAccount)window.MMAccount.tradingview=r.username;tvMsg(r.username?'Saved. The owner will add '+r.username+' to the indicator while your membership is active.':'Username removed.');}catch(err){tvMsg(err.message);}finally{$('tvSave').disabled=false;}};
+   try{const r=await window.MMCall('tradingview',{username:$('tvUsername').value});if(window.MMAccount)window.MMAccount.tradingview=r.username;tvMsg(r.username?'Saved. The owner adds '+r.username+' to the indicator once your membership is paid (not during the free trial).':'Username removed.');}catch(err){tvMsg(err.message);}finally{$('tvSave').disabled=false;}};
   $('tvRefresh').onclick=ownerTvList;
   let acknowledged=false;try{acknowledged=localStorage.getItem('making-money-notice-v1')==='seen';}catch{}
   $('riskNotice').hidden=acknowledged;$('acknowledgeRisk').onclick=()=>{try{localStorage.setItem('making-money-notice-v1','seen');}catch{}$('riskNotice').hidden=true;};
