@@ -27,7 +27,7 @@ function updateControls(){
 }
 async function refreshAccount(){
  const identity=session?.user?.id;if(!identity){accountRole='member';return;}
- try{const a=await call('account',null,'GET');if(session?.user?.id!==identity)return;accountRole=a.role||'member';paintProfile(a);window.MMAuth.setAccount(a);updateControls();status('accountStatus',a.email+' · '+(a.role==='owner'?'Owner access':('Plan: '+a.status)));}
+ try{const a=await call('account',null,'GET');if(session?.user?.id!==identity)return;accountRole=a.role||'member';window.MMAccount=a;paintProfile(a);window.MMAuth.setAccount(a);updateControls();status('accountStatus',a.email+' · '+(a.role==='owner'?'Owner access':('Plan: '+a.status)));}
  catch(e){if(session?.user?.id===identity){accountRole='member';status('accountStatus','Signed in. Account access could not be verified: '+e.message);}}
 }
 
@@ -60,9 +60,10 @@ function bind(){
   catch(err){status('profileFeedback',err.message);}finally{button.disabled=false;}});
  el('logout').onclick=async()=>{await auth?.auth.signOut();session=null;accountRole='member';window.MMAuth.setSession(null);updateControls();status('accountStatus','Signed out.');};
  for(const [id,op] of [['subscribePlan','checkout'],['managePlan','portal']])el(id).addEventListener('click',async()=>{
-  if(!session){window.MMAuth.open();return;}el(id).disabled=true;status('billingFeedback','Opening secure billing…');
+  if(!session){window.MMAuth.open();return;}el(id).disabled=true;status('billingFeedback',op==='checkout'?'Opening Stripe… add your card; nothing is charged until your trial ends.':'Opening secure billing…');
   try{const r=await call(op,{}),url=new URL(r.url);if(url.protocol!=='https:'||!['checkout.stripe.com','billing.stripe.com'].includes(url.hostname))throw Error('Invalid billing destination.');window.location.assign(url.href);}
   catch(e){status('billingFeedback',e.message);}finally{updateControls();}});
+ {const b=new URLSearchParams(location.search).get('billing');if(b==='complete')status('billingFeedback','Card saved in Stripe. Your free trial is booked: signals open Monday and the first US$500 charge is after Thursday. You can cancel before then in Manage subscription.');else if(b==='cancelled')status('billingFeedback','Checkout cancelled. Nothing was charged.');}
  el('checkBilling').onclick=async()=>{el('checkBilling').disabled=true;status('billingFeedback','Checking production payment setup…');try{const r=await call('billing-status',null,'GET');status('billingFeedback',r.message);}catch(e){status('billingFeedback',e.message);}finally{el('checkBilling').disabled=false;}};
  setInterval(()=>{if(session)refreshAccount();},60000);window.addEventListener('focus',()=>{if(session)refreshAccount();});
 }

@@ -1,7 +1,7 @@
 /* Making Money · live market feed
  * Crypto: Kraken public REST history + WebSocket candles (tick by tick, no key).
  * Gold, forex, indices and stocks are covered by the Making Money TradingView
- * indicator (tradingview/making-money-signal-desk.pine), which uses TradingView's data.
+ * members-only TradingView indicator, which uses TradingView's data.
  */
 (() => {
  const C=(id,name,ws,rest)=>({id,name,group:'Crypto',source:'kraken',ws,rest});

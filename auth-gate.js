@@ -13,13 +13,14 @@
   const active=allowed(),owner=signed&&access?.role==='owner';document.body.classList.toggle('analysisAccess',active);
   if(lastAllowed&&!active)window.MMstopAnalysis?.();lastAllowed=active;
   const seconds=expires?Math.max(0,Math.ceil((expires-performance.now())/1000)):0;
-  const label=!signed?'Sign in for a 15-minute trial':!access?'Verifying access…':access.status==='profile_required'?'Complete your account':owner?'Owner · full access':access.status==='subscribed'?'Subscription active':active?'Trial · '+Math.floor(seconds/60)+':'+String(seconds%60).padStart(2,'0')+' remaining':'Trial ended · subscription required';
+  const day=t=>new Date(t).toLocaleString([], {weekday:'long',month:'short',day:'numeric',hour:'numeric',minute:'2-digit'});
+  const st=access?.status,label=!signed?'Members only · free trial Monday–Thursday':!access?'Verifying access…':st==='profile_required'?'Complete your account':owner?'Owner · full access':st==='subscribed'?'Membership active':active&&st==='trial'?'Free trial · ends '+day(access.trialEndsAt):st==='trial_scheduled'?'Free trial starts '+day(access.trialStartsAt):st==='payment_issue'?'Payment problem · update your card':st==='expired'?'Membership ended · subscribe to continue':'Start your membership';
   $('accessStatus').textContent=label;$('profileAccess').textContent=label;
-  $('accessTitle').textContent=signed?'Your trial has ended':'Explore markets. Sign in for analysis.';
-  $('accessDescription').textContent=signed?'Subscribe to restore analysis, research and alerts. Your account stays signed in.':'Start a single 15-minute trial after verified sign-in. Subscribe to continue afterward.';
+  $('accessTitle').textContent=!signed?'Explore markets. Members get the signals.':st==='trial_scheduled'?'Your free trial is booked':st==='payment_issue'?'Your payment did not go through':st==='expired'?'Your membership has ended':'Start your membership';
+  $('accessDescription').textContent=!signed?'Create your account, then start your membership: free trial Monday to Thursday, then US$500/month. Card required; one trial per email.':st==='trial_scheduled'?'Signals open '+day(access.trialStartsAt)+'. Your trial ends '+day(access.trialEndsAt)+'; then US$500/month is charged unless you cancel before.':st==='payment_issue'?'Update your card in Manage subscription to restore signals.':st==='expired'?'Subscribe again for US$500/month to restore signals, alerts and the TradingView indicator.':'Free trial Monday to Thursday with your card on file, then US$500/month. Cancel before Thursday ends and you pay nothing.';
   if(signed&&!access){$('accessTitle').textContent='Checking your account';$('accessDescription').textContent='Analysis stays hidden until the server verifies access.';}
-  if(access?.status==='profile_required'){$('accessTitle').textContent='Complete your account';$('accessDescription').textContent='Save your name and contact details to start your trial.';}
-  $('accessAction').textContent=access?.status==='profile_required'?'Complete account':signed?'View subscription':'Create account';
+  if(access?.status==='profile_required'){$('accessTitle').textContent='Complete your account';$('accessDescription').textContent='Save your name, contact details and time zone. Your trial week uses your time zone.';}
+  $('accessAction').textContent=st==='profile_required'?'Complete account':st==='payment_issue'?'Update card':signed?'Start free trial':'Create account';
   $('profileBadge').textContent=owner?'Owner':signed?'Signed in':'Guest';$('ownerAccess').hidden=!owner;
   window.dispatchEvent(new Event('mmaccess'));
  }
@@ -38,7 +39,7 @@
  document.addEventListener('click',e=>{const b=e.target.closest('button');if(b&&['live','analyzeMarket','aiAnalyze','runBacktest','trainVisual','exportHistory'].includes(b.id)&&!allowed()){e.preventDefault();e.stopImmediatePropagation();window.MMAuth.require(b.id==='live'?'monitor':b.id==='analyzeMarket'?'analyze':b.id);}},true);
  document.addEventListener('DOMContentLoaded',()=>{
   $('navLogin').onclick=()=>signed?profile():open('','login');$('navCreate').onclick=()=>open('','register');$('chooseRegister').onclick=()=>open(pending,'register');$('chooseLogin').onclick=()=>open(pending,'login');$('closeProfile').onclick=()=>$('profileDialog').close();$('closeLogin').onclick=()=>dialog().close();$('closeRegister').onclick=()=>$('registerDialog').close();$('accessAction').onclick=()=>signed?profile():open('monitor');
-  document.querySelectorAll('.mainNav a').forEach(link=>link.addEventListener('click',e=>{$('appMenu').open=false;const target=document.querySelector(link.getAttribute('href'));if(target?.closest('[data-benefit]')&&!allowed()){e.preventDefault();window.MMAuth.require('research');return;}if(target?.tagName==='DETAILS')target.open=true;}));paint();setInterval(()=>{if(signed&&access?.trialEndsAt)paint();},1000);
+  document.querySelectorAll('.mainNav a').forEach(link=>link.addEventListener('click',e=>{$('appMenu').open=false;const target=document.querySelector(link.getAttribute('href'));if(target?.closest('[data-benefit]')&&!allowed()){e.preventDefault();window.MMAuth.require('research');return;}if(target?.tagName==='DETAILS')target.open=true;}));paint();setInterval(()=>{if(signed&&access?.trialEndsAt)paint();},60000);
  });
 })();
 

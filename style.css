@@ -117,3 +117,7 @@ textarea{display:block;width:100%;background:#080d0a;border:1px solid #304638;co
 #pushDialog{width:min(640px,calc(100% - 32px))}.pushH{margin:14px 0 6px;font-size:.95rem}.checkGrid{display:flex;flex-wrap:wrap;gap:8px}
 .checkChip{display:inline-flex;align-items:center;gap:6px;padding:6px 10px;border:1px solid #22362a;border-radius:999px;font-size:.85rem;cursor:pointer}
 .checkChip:has(input:checked){border-color:#22e584;background:#123222}.pushActions{display:flex;gap:10px;flex-wrap:wrap;margin-top:16px}
+.siteFooter{max-width:1200px;margin:32px auto 24px;padding:16px;border-top:1px solid #22362a;color:#7f9688;font-size:.8rem;text-align:center}
+.tvForm{display:flex;gap:8px;flex-wrap:wrap;align-items:flex-end;margin:12px 0}.tvForm label{flex:1 1 200px;display:flex;flex-direction:column;gap:4px}
+.tvNames{margin:4px 0 12px;padding-left:18px}.tvNames li{font-family:ui-monospace,monospace;font-size:.85rem}
+#billingPanel .steps{margin:8px 0;padding-left:18px}#billingPanel .steps li{margin:4px 0}
