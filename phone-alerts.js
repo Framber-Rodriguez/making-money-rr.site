@@ -26,9 +26,11 @@
   $('pushIos').hidden=!(isIOS()&&!standalone());
   if(!supported()){say(isIOS()?'On iPhone, add this page to your Home Screen first (see below).':'This browser cannot receive notifications. Use Chrome, Edge, Firefox or Safari.');return;}
   const sub=await currentSub().catch(()=>null);
-  if(sub&&window.MMCall&&window.MMAuthHeaders?.().Authorization){try{const s=await window.MMCall('signal-push-status',{endpoint:sub.endpoint},'GET');if(s.enabled){setChecked('pushMarkets',s.symbols);setChecked('pushTimeframes',s.intervals);say('Alerts are ON for this device.');}}catch{}}
+  if(sub&&window.MMCall&&window.MMAuthHeaders?.().Authorization){try{const s=await window.MMCall('signal-push-status',{endpoint:sub.endpoint},'GET');if(s.enabled){setChecked('pushMarkets',s.symbols);setChecked('pushTimeframes',s.intervals);setNews(s.econ);say('Alerts are ON for this device.');}}catch{}}
  }
 
+ const news=()=>document.querySelector('input[name=pushNews]:checked')?.value||null;
+ const setNews=v=>{for(const r of document.querySelectorAll('input[name=pushNews]'))r.checked=(r.value||null)===(v||null);};
  async function save(){
   const btn=$('pushSave');btn.disabled=true;
   try{
@@ -36,14 +38,16 @@
    if(!supported())throw Error(isIOS()?'Add this page to your Home Screen, open it from there and try again.':'This browser cannot receive notifications.');
    const key=window.MMConfig?.public?.vapidKey;if(!key||!window.MMConfig?.signalPush)throw Error('Phone alerts are not available on the server yet.');
    const symbols=checked('pushMarkets'),intervals=checked('pushTimeframes').map(Number);
-   if(!symbols.length||!intervals.length)throw Error('Choose at least one market and one timeframe.');
+   const econ=news(),signals=symbols.length>0&&intervals.length>0;
+   if(!signals&&!econ)throw Error('Choose at least one market and one timeframe, or turn on news warnings.');
+   if(!signals&&(symbols.length||intervals.length))throw Error('For BUY/SELL alerts choose at least one market and one timeframe (or untick them to get only news warnings).');
    if(Notification.permission!=='granted'&&await Notification.requestPermission()!=='granted')throw Error('Notifications are blocked. Allow them for this site in your browser or phone settings.');
    say('Connecting this device…');
    const reg=await registration();await navigator.serviceWorker.ready;
    let sub=await reg.pushManager.getSubscription();
    if(!sub)sub=await reg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:keyBytes(key)});
-   const r=await window.MMCall('signal-push',{subscription:sub.toJSON(),symbols,intervals});
-   say(r.enabled?'Alerts are ON: '+symbols.length+' market(s) × '+intervals.length+' timeframe(s). You will get a notification when a strategy gives a BUY or SELL, even with this page closed.':'Alerts are OFF.');
+   const r=await window.MMCall('signal-push',{subscription:sub.toJSON(),symbols:signals?symbols:[],intervals:signals?intervals:[],econ});
+   say(!r.enabled?'Alerts are OFF.':'Alerts are ON'+(signals?': '+symbols.length+' market(s) × '+intervals.length+' timeframe(s) for BUY/SELL':'')+(econ?(signals?', plus':':')+' a warning 30 min before '+(econ==='USD'?'high-impact US news':'high-impact news in any currency'):'')+'. They arrive even with this page closed.');
   }catch(e){say(e.message||'Could not turn on alerts.');}
   finally{btn.disabled=false;}
  }
