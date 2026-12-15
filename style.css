@@ -140,3 +140,4 @@ textarea{display:block;width:100%;background:#080d0a;border:1px solid #304638;co
 @media (max-width:560px){.ecRow{grid-template-columns:auto 1fr auto}.ecTitle,.ecNums{grid-column:1/-1}.ecClock div{min-width:56px}.ecClock b{font-size:1.5rem}}
 .econDeskAlert{margin:12px 24px 0;padding:10px 14px;border-radius:10px;border:1px solid var(--warn);background:#2a1f0e;color:#ffd9a3;font-weight:600}
 .newsChoice .checkChip{white-space:nowrap}.newsChoice input[type=radio]{display:inline-block;width:18px;height:18px;margin:0;padding:0;accent-color:var(--accent)}
+.dailyQuote{margin:0 0 24px;border-left:3px solid var(--accent);background:linear-gradient(110deg,#122a1a,#0a100c);padding:20px 24px}.dailyQuote .eyebrow{margin:0 0 10px}.dailyQuote #dailyQuoteText{color:#e2f7e8;font-size:clamp(18px,2vw,24px);line-height:1.5;margin:0 0 12px}
